@@ -314,8 +314,15 @@ def solve_captcha(sitekey, page_url=PT_PAGE_URL):
         print(f"[CAPTCHA] Using Solverify for {sitekey[:20]}...")
         return solverify_solve(sitekey, page_url)
     elif mode == "capsolver":
-        print(f"[CAPTCHA] Using CapSolver for {sitekey[:20]}...")
-        return capsolver_solve(sitekey, page_url)
+        for retry in range(3):
+            try:
+                print(f"[CAPTCHA] Using CapSolver for {sitekey[:20]}... (attempt {retry+1})")
+                return capsolver_solve(sitekey, page_url)
+            except Exception as e:
+                if "SOLVE_FAILED" in str(e) and retry < 2:
+                    print(f"[CAPTCHA] CapSolver failed, retrying: {e}")
+                    continue
+                raise
     else:  # auto — try capsolver first, fallback to solverify
         try:
             print(f"[CAPTCHA] Trying CapSolver for {sitekey[:20]}...")
