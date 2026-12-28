@@ -33,7 +33,7 @@ DEFAULT_CONFIG = {
     "lock_password": os.environ.get("LOCK_PASSWORD", "Jovelyn143"),
     "capsolver_key": os.environ.get("CAPSOLVER_KEY", "CAP-C90208DB27A85243E7353174BE50D7475ECDBE9C7423CC14904977F15BC849B7"),
     "proxy": os.environ.get("PROXY", "e7037d489cc45f6d0446:29e235d58ceca4a4@gw.dataimpulse.com:823"),
-    "solver_mode": "solverify",
+    "solver_mode": "capsolver",
     "max_slots": 300,
     "current_batch": 1,
 }
@@ -306,14 +306,19 @@ def capsolver_solve(sitekey, page_url=PT_PAGE_URL):
         raise Exception("CapSolver API key not configured")
 
     # Build proxy string for CapSolver: http:host:port:user:pass
+    # Include sticky session ID so captcha is solved from same IP as PT requests
     proxy_raw = cfg.get("proxy", "")
+    sticky_id = getattr(_proxy_sticky, 'session_id', None)
     capsolver_proxy = ""
-    if proxy_raw:
-        # Format: user:pass@host:port -> http:host:port:user:pass
-        if "@" in proxy_raw:
-            userpass, hostport = proxy_raw.rsplit("@", 1)
-            host, port = hostport.rsplit(":", 1)
-            capsolver_proxy = f"http:{host}:{port}:{userpass}"
+    if proxy_raw and "@" in proxy_raw:
+        userpass, hostport = proxy_raw.rsplit("@", 1)
+        user, passwd = userpass.split(":", 1)
+        host, port = hostport.rsplit(":", 1)
+        # Add sticky session for DataImpulse
+        if sticky_id and "dataimpulse" in proxy_raw:
+            user = f"{user}__session-{sticky_id}"
+        capsolver_proxy = f"http:{host}:{port}:{user}:{passwd}"
+    print(f"[CAPSOLVER] proxy={'yes' if capsolver_proxy else 'no'} sticky={sticky_id or 'none'}")
 
     for attempt in range(10):
         task = {
