@@ -27,11 +27,11 @@ CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
 DB_FILE = os.path.join(BASE_DIR, "maker.db")
 
 DEFAULT_CONFIG = {
-    "admin_password": "admin123",
+    "admin_password": "",
     "lock_password": "",
-    "capsolver_key": "CAP-C90208DB27A85243E7353174BE50D7475ECDBE9C7423CC14904977F15BC849B7",
-    "proxy": "6339747918d1d96d64d3__cr.ph:d64edbd3e0af1c29@gw.dataimpulse.com:823",
-    "solver_mode": "capsolver",  # "capsolver", "solverify", or "auto"
+    "capsolver_key": "",
+    "proxy": "",
+    "solver_mode": "capsolver",
     "max_slots": 300,
     "current_batch": 1,
 }
@@ -105,8 +105,8 @@ init_db()
 PT_BASE = "https://io.playgame.zone"
 PT_SITEKEY = "0x4AAAAAABvE6wH9brzCpDfh"
 PT_SITEKEY_SIGNIN = "0x4AAAAAABvE6lIyPtYqmihP"
-PT_SECRET_SIGN = "p&YCK^Ko0$!"
-PT_SECRET_KEY = "!1ha6N?4he5HaZb"
+PT_SECRET_SIGN = os.environ.get("PT_SECRET_SIGN", "")
+PT_SECRET_KEY = os.environ.get("PT_SECRET_KEY", "")
 PT_VERSION = "2.10.6.1"
 PT_PAGE_URL = "https://www.playtime.com.ph/"
 
@@ -192,7 +192,7 @@ CAPSOLVER_RESULT = "https://api.capsolver.com/getTaskResult"
 CAPSOLVER_BALANCE = "https://api.capsolver.com/getBalance"
 
 # Solverify — same solver used in the WORKING PT_ACCOUNT_MAKER_SELLER1.py
-SOLVERIFY_KEY = "N09hM7aflAQsxXmrgmCThSgf2yvM7YBG3iuyE5fUq9HIk09FIzUoEf307ETbBbwu"
+SOLVERIFY_KEY = ""  # set via config if using solverify mode
 SOLVERIFY_CREATE = "https://solver.solverify.net/createTask"
 SOLVERIFY_RESULT = "https://solver.solverify.net/getTaskResult"
 
