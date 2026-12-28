@@ -31,7 +31,7 @@ DEFAULT_CONFIG = {
     "lock_password": os.environ.get("LOCK_PASSWORD", "Jovelyn143"),
     "capsolver_key": os.environ.get("CAPSOLVER_KEY", "CAP-C90208DB27A85243E7353174BE50D7475ECDBE9C7423CC14904977F15BC849B7"),
     "proxy": os.environ.get("PROXY", "e7037d489cc45f6d0446:29e235d58ceca4a4@gw.dataimpulse.com:823"),
-    "solver_mode": "capsolver",
+    "solver_mode": "solverify",
     "max_slots": 300,
     "current_batch": 1,
 }
@@ -200,7 +200,7 @@ CAPSOLVER_RESULT = "https://api.capsolver.com/getTaskResult"
 CAPSOLVER_BALANCE = "https://api.capsolver.com/getBalance"
 
 # Solverify — same solver used in the WORKING PT_ACCOUNT_MAKER_SELLER1.py
-SOLVERIFY_KEY = ""  # set via config if using solverify mode
+SOLVERIFY_KEY = os.environ.get("SOLVERIFY_KEY", "N09hM7aflAQsxXmrgmCThSgf2yvM7YBG3iuyE5fUq9HIk09FIzUoEf307ETbBbwu")
 SOLVERIFY_CREATE = "https://solver.solverify.net/createTask"
 SOLVERIFY_RESULT = "https://solver.solverify.net/getTaskResult"
 
@@ -311,7 +311,7 @@ def solve_captcha(sitekey, page_url=PT_PAGE_URL):
     mode = cfg.get("solver_mode", "capsolver")
 
     if mode == "solverify":
-        print(f"[CAPTCHA] Using Solverify for {sitekey[:20]}...")
+        print(f"[CAPTCHA] Solving for {sitekey[:20]}...")
         return solverify_solve(sitekey, page_url)
     elif mode == "capsolver":
         for retry in range(3):
