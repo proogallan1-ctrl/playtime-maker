@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KDeSteenPT Maker Panel</title>
+<meta name="claude:search" content="PlayTime account maker panel for freelance workers. Blue and gold gaming theme from PlayTime branding. Register accounts with OTP, track per maker with batch system, hidden admin panel accessed via hash URL. Archive and backup batches.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg-0: #0a1628;
+  --bg-1: #0f1f3a;
+  --bg-2: #152a4a;
+  --bg-3: #1c3561;
+  --accent: #3b82f6;
+  --accent-dim: #2563eb;
+  --gold: #f5a623;
+  --gold-dim: #d4891a;
+  --green: #34d399;
+  --red: #f87171;
+  --t-0: #f0f4fc;
+  --t-1: #b0c4e8;
+  --t-2: #6b8ab8;
+  --border: rgba(59,130,246,.15);
+  --radius: 14px;
+  --font: 'Inter', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', monospace;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg-0: #f0f4fa; --bg-1: #ffffff; --bg-2: #e8eef8; --bg-3: #d4ddef;
+  --t-0: #0a1628; --t-1: #2d4a73; --t-2: #5a7ba5;
+  --border: rgba(59,130,246,.15);
+  color-scheme: light;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*,*::before,*::after{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font-family:var(--font);background:var(--bg-0);color:var(--t-0);line-height:1.5;-webkit-font-smoothing:antialiased}
+</style>
+<style>
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;background:var(--bg-1);border-bottom:1px solid var(--border);gap:12px;flex-wrap:wrap}
+.topbar-left{display:flex;align-items:center;gap:12px}
+.logo{font-weight:800;font-size:18px;letter-spacing:-.3px;background:linear-gradient(135deg,var(--accent),var(--gold));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.tg-link{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;background:var(--gold);color:#1a1a1a;border-radius:20px;font-size:12px;font-weight:700;text-decoration:none;transition:opacity .15s}
+.tg-link:hover{opacity:.85}
+.tg-link svg{width:14px;height:14px;fill:#1a1a1a}
+.topbar-right{display:flex;align-items:center;gap:8px}
+.theme-btn{background:var(--bg-2);border:1px solid var(--border);color:var(--t-1);border-radius:8px;padding:5px 9px;cursor:pointer;font-size:14px;line-height:1;transition:background .15s}
+.theme-btn:hover{background:var(--bg-3)}
+</style>
+<style>
+.main{max-width:1100px;margin:0 auto;padding:24px 20px}
+.page{display:none}.page.active{display:block}
+.card{background:var(--bg-1);border:1px solid var(--border);border-radius:var(--radius);padding:24px}
+.card-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:10px}
+.card-title{font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px}
+.badge{font-size:11px;font-weight:700;padding:3px 10px;border-radius:20px;background:rgba(245,166,35,.12);color:var(--gold)}
+.btn-sm{padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:var(--bg-2);color:var(--t-1);font-size:12px;font-weight:600;cursor:pointer;transition:all .15s}
+.btn-sm:hover{background:var(--bg-3)}
+.btn-gold{background:var(--gold);color:#1a1a1a;border-color:var(--gold)}
+.btn-gold:hover{background:var(--gold-dim)}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:700px){.grid-2{grid-template-columns:1fr}}
+</style>
+<style>
+.steps{display:flex;align-items:center;margin-bottom:24px}
+.step{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--t-2)}
+.step.active{color:var(--accent)}.step.done{color:var(--green)}
+.step-num{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;background:var(--bg-3);color:var(--t-2);flex-shrink:0}
+.step.active .step-num{background:var(--accent);color:#fff}
+.step.done .step-num{background:var(--green);color:#fff}
+.step-line{flex:1;height:2px;background:var(--bg-3);margin:0 8px;min-width:16px}
+.step-line.done{background:var(--green)}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:13px;font-weight:600;margin-bottom:5px;color:var(--t-0)}
+.field input,.field textarea{width:100%;padding:11px 14px;background:var(--bg-2);border:1px solid var(--border);border-radius:10px;color:var(--t-0);font-size:14px;font-family:var(--font);outline:none;transition:border-color .15s}
+.field input::placeholder{color:var(--t-2)}
+.field input:focus{border-color:var(--accent)}
+.field .hint{font-size:11px;color:var(--t-2);margin-top:3px}
+.btn-primary{width:100%;padding:13px;background:linear-gradient(135deg,var(--accent),#2563eb);color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:opacity .15s}
+.btn-primary:hover{opacity:.9}
+.btn-primary:disabled{opacity:.45;cursor:not-allowed}
+.btn-gold-primary{background:linear-gradient(135deg,var(--gold),var(--gold-dim));color:#1a1a1a}
+.status-line{text-align:center;margin-top:10px;font-size:13px;color:var(--t-2);display:flex;align-items:center;justify-content:center;gap:6px}
+.status-line.ok{color:var(--green)}.status-line.err{color:var(--red)}.status-line.waiting{color:var(--gold)}
+</style>
+<style>
+.accounts-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px 20px;color:var(--t-2);text-align:center;gap:10px}
+.accounts-empty svg{width:56px;height:56px;opacity:.35}
+.accounts-list{max-height:460px;overflow-y:auto}
+.acc-row{display:grid;grid-template-columns:1fr 80px 110px 90px;gap:6px;padding:9px 10px;border-bottom:1px solid var(--border);align-items:center;font-size:13px}
+.acc-row:last-child{border-bottom:none}
+.acc-phone{font-family:var(--mono);font-weight:500;font-size:13px}
+.acc-balance{color:var(--gold);font-weight:700}
+.acc-time{color:var(--t-2);font-size:11px}
+.acc-maker{color:var(--t-1);font-size:11px}
+.acc-header{font-weight:700;font-size:11px;color:var(--t-2);text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border);padding-bottom:6px;margin-bottom:2px}
+.otp-input{display:flex;gap:7px;justify-content:center;margin:14px 0}
+.otp-input input{width:44px;height:52px;text-align:center;font-size:20px;font-family:var(--mono);font-weight:700;background:var(--bg-2);border:2px solid var(--border);border-radius:10px;color:var(--t-0);outline:none;transition:border-color .15s}
+.otp-input input:focus{border-color:var(--gold)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spinner{width:16px;height:16px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .6s linear infinite;display:inline-block}
+</style>
+<style>
+.admin-login{max-width:380px;margin:80px auto;text-align:center}
+.admin-login h2{font-size:20px;margin-bottom:16px}
+.admin-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:700px){.admin-grid{grid-template-columns:1fr}}
+.stat-row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px;align-items:center}
+.stat-row:last-child{border-bottom:none}
+.stat-label{color:var(--t-2)}.stat-value{font-weight:600}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-left">
+    <span class="logo">⚡ KDeSteenPT</span>
+    <a href="https://web.telegram.org/k/#@argiesobrangpogigrabeba" target="_blank" class="tg-link">
+      <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/></svg>
+      💰 Cashout
+    </a>
+  </div>
+  <div class="topbar-right">
+    <button class="theme-btn" id="themeToggle" title="Toggle theme">🌙</button>
+  </div>
+</div>
+
+<div class="main">
+
+<!-- ══ MAKER ══ -->
+<div class="page active" id="page-maker">
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">👤 Create Account</div>
+        <span class="badge" id="slotsDisplay">300 slots</span>
+      </div>
+      <div class="steps">
+        <div class="step active" id="step1"><span class="step-num">1</span> Register</div>
+        <div class="step-line" id="line1"></div>
+        <div class="step" id="step2"><span class="step-num">2</span> Verify</div>
+        <div class="step-line" id="line2"></div>
+        <div class="step" id="step3"><span class="step-num">3</span> Done</div>
+      </div>
+      <div id="form-register">
+        <div class="field">
+          <label>Your Name</label>
+          <input type="text" id="makerName" placeholder="Enter your name" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>Mobile Number</label>
+          <input type="text" id="phoneNumber" placeholder="9XXXXXXXXX" maxlength="10" autocomplete="off" inputmode="numeric">
+          <div class="hint">Format: 9XXXXXXXXX (10 digits starting with 9)</div>
+        </div>
+        <button class="btn-primary" id="btnSendOTP" onclick="sendOTP()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+          Send OTP
+        </button>
+        <div class="status-line" id="statusReg">⏳ Ready to send a code</div>
+      </div>
+      <div id="form-verify" style="display:none">
+        <p style="text-align:center;color:var(--t-1);margin-bottom:8px;font-size:13px">Enter the 6-digit code sent to <strong id="verifyPhone" style="color:var(--gold)"></strong></p>
+        <div class="otp-input">
+          <input type="text" maxlength="1" inputmode="numeric" id="otp1">
+          <input type="text" maxlength="1" inputmode="numeric" id="otp2">
+          <input type="text" maxlength="1" inputmode="numeric" id="otp3">
+          <input type="text" maxlength="1" inputmode="numeric" id="otp4">
+          <input type="text" maxlength="1" inputmode="numeric" id="otp5">
+          <input type="text" maxlength="1" inputmode="numeric" id="otp6">
+        </div>
+        <button class="btn-primary btn-gold-primary" id="btnVerify" onclick="verifyOTP()">Verify Code</button>
+        <div class="status-line waiting" id="statusVerify">⏳ Waiting for code...</div>
+      </div>
+      <div id="form-done" style="display:none;text-align:center;padding:16px 0">
+        <div style="font-size:44px;margin-bottom:10px">✅</div>
+        <h3 style="color:var(--green);margin-bottom:4px" id="doneTitle">Account Created!</h3>
+        <p style="color:var(--t-2);font-size:13px" id="doneDetail"></p>
+        <button class="btn-primary" style="margin-top:16px" onclick="resetForm()">Create Another</button>
+      </div>
+      <div id="form-abort" style="display:none;text-align:center;padding:16px 0">
+        <div style="font-size:44px;margin-bottom:10px">❌</div>
+        <h3 style="color:var(--red);margin-bottom:4px">Not Fresh</h3>
+        <p style="color:var(--t-2);font-size:13px">This number already has an account or no bonus available.</p>
+        <button class="btn-primary" style="margin-top:16px" onclick="resetForm()">Try Again</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">📋 Your Accounts <span style="background:var(--bg-3);color:var(--t-2);font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px" id="accCount">0</span></div>
+        <button class="btn-sm btn-gold" onclick="exportMyAccounts()">⬇ Export .txt</button>
+      </div>
+      <div id="accountsEmpty" class="accounts-empty">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+        <strong>No accounts yet</strong>
+        <span style="font-size:12px">Created accounts will appear here.</span>
+      </div>
+      <div id="accountsList" class="accounts-list" style="display:none">
+        <div class="acc-row acc-header"><span>Phone</span><span>Balance</span><span>Time</span><span>Maker</span></div>
+        <div id="accRows"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ ADMIN (hidden — #admin) ══ -->
+<div class="page" id="page-admin">
+  <div id="adminGate" class="admin-login">
+    <div class="card">
+      <h2>🔒 Admin Panel</h2>
+      <div class="field">
+        <input type="password" id="adminPwd" placeholder="Enter admin password" autocomplete="off">
+      </div>
+      <button class="btn-primary" onclick="adminLogin()">Login</button>
+      <div class="status-line" id="adminLoginStatus"></div>
+    </div>
+  </div>
+  <div id="adminDash" style="display:none">
+    <div class="admin-grid">
+      <div class="card">
+        <div class="card-title" style="margin-bottom:14px">⚙️ Configuration</div>
+        <div class="field"><label>Lock Password (hidden from makers)</label><input type="text" id="cfgPassword" placeholder="Password for all accounts" autocomplete="off"></div>
+        <div class="field"><label>CapSolver API Key</label><input type="text" id="cfgCapsolver" placeholder="CAP-xxxxxxxx" autocomplete="off"></div>
+        <div class="field"><label>Proxy</label><input type="text" id="cfgProxy" placeholder="user:pass@host:port" autocomplete="off"></div>
+        <div class="field"><label>Max Slots (per batch)</label><input type="number" id="cfgSlots" placeholder="300" value="300" autocomplete="off"></div>
+        <button class="btn-primary" onclick="saveConfig()">💾 Save Config</button>
+        <div class="status-line" id="cfgStatus"></div>
+      </div>
+      <div class="card">
+        <div class="card-title" style="margin-bottom:14px">📊 Batch Overview</div>
+        <div class="stat-row"><span class="stat-label">Current Batch</span><span class="stat-value" style="color:var(--gold)" id="statBatch">Batch #1</span></div>
+        <div class="stat-row"><span class="stat-label">Accounts (this batch)</span><span class="stat-value" id="statBatchCount">0</span></div>
+        <div class="stat-row"><span class="stat-label">Total All Time</span><span class="stat-value" id="statTotal">0</span></div>
+        <div class="stat-row"><span class="stat-label">Active Makers</span><span class="stat-value" id="statMakers">0</span></div>
+        <div class="stat-row"><span class="stat-label">Slots Remaining</span><span class="stat-value" id="statSlots">300</span></div>
+        <div class="stat-row"><span class="stat-label">CapSolver Balance</span><span class="stat-value" id="statSolver">—</span></div>
+        <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn-primary" style="flex:1;min-width:130px" onclick="downloadBatch()">📥 Download All</button>
+          <button class="btn-sm btn-gold" style="white-space:nowrap" onclick="archiveBatch()">📦 Archive & New Batch</button>
+        </div>
+        <div id="makerDownloads" style="margin-top:10px;font-size:13px"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:20px">
+      <div class="card-header"><div class="card-title">📦 Batch Archive</div></div>
+      <div id="archiveList" style="font-size:13px;color:var(--t-2)">No archived batches yet.</div>
+    </div>
+    <div class="card" style="margin-top:20px">
+      <div class="card-header">
+        <div class="card-title">📋 Current Batch Accounts</div>
+        <input type="text" id="searchAccounts" placeholder="Search phone or maker..." style="padding:6px 10px;background:var(--bg-2);border:1px solid var(--border);border-radius:8px;color:var(--t-0);font-size:12px;width:180px;outline:none">
+      </div>
+      <div class="accounts-list" style="max-height:400px">
+        <div class="acc-row acc-header" style="grid-template-columns:1fr 80px 130px 90px 70px"><span>Phone</span><span>Balance</span><span>Created</span><span>Maker</span><span>Status</span></div>
+        <div id="adminAccRows"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<script>
+const html=document.documentElement,themeBtn=document.getElementById('themeToggle');
+function applyTheme(){themeBtn.textContent=(html.getAttribute('data-theme')||'dark')==='dark'?'🌙':'☀️'}
+themeBtn.addEventListener('click',()=>{const c=html.getAttribute('data-theme')||'dark',n=c==='dark'?'light':'dark';html.setAttribute('data-theme',n);localStorage.setItem('kd_theme',n);applyTheme()});
+const st=localStorage.getItem('kd_theme');if(st)html.setAttribute('data-theme',st);applyTheme();
+
+function checkRoute(){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));(location.hash==='#admin'?document.getElementById('page-admin'):document.getElementById('page-maker')).classList.add('active')}
+window.addEventListener('hashchange',checkRoute);checkRoute();
+
+document.querySelectorAll('.otp-input input').forEach((inp,i,all)=>{
+  inp.addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'');if(e.target.value&&i<all.length-1)all[i+1].focus()});
+  inp.addEventListener('keydown',e=>{if(e.key==='Backspace'&&!e.target.value&&i>0)all[i-1].focus()});
+  inp.addEventListener('paste',e=>{e.preventDefault();const t=(e.clipboardData.getData('text')||'').replace(/\D/g,'').slice(0,6);t.split('').forEach((ch,j)=>{if(all[j])all[j].value=ch});if(all[Math.min(t.length,5)])all[Math.min(t.length,5)].focus()});
+});
+
+const API = '';  // same origin
+let adminToken = '';
+let currentSessionId = '';
+
+async function api(path, body, admin=false) {
+  const opts = {method:'POST', headers:{'Content-Type':'application/json'}};
+  if (admin && adminToken) opts.headers['X-Admin-Key'] = adminToken;
+  if (body) opts.body = JSON.stringify(body);
+  else opts.method = 'GET';
+  const r = await fetch(API + path, opts);
+  return r.json();
+}
+
+async function renderMaker(){
+  const name=document.getElementById('makerName').value.trim();
+  if(!name){document.getElementById('accountsEmpty').style.display='';document.getElementById('accountsList').style.display='none';document.getElementById('accCount').textContent='0';return}
+  try{
+    const r=await fetch(API+`/api/my-accounts?maker=${encodeURIComponent(name)}`);
+    const d=await r.json();
+    const mine=d.accounts||[];
+    document.getElementById('accCount').textContent=mine.length;
+    if(d.slots_remaining!==undefined)document.getElementById('slotsDisplay').textContent=d.slots_remaining+' slots';
+    if(!mine.length){document.getElementById('accountsEmpty').style.display='';document.getElementById('accountsList').style.display='none';return}
+    document.getElementById('accountsEmpty').style.display='none';document.getElementById('accountsList').style.display='';
+    document.getElementById('accRows').innerHTML=mine.map(a=>`<div class="acc-row"><span class="acc-phone">${a.phone}</span><span class="acc-balance">₱${(a.balance||0).toFixed(2)}</span><span class="acc-time">${a.created_at||''}</span><span class="acc-maker">${a.maker}</span></div>`).join('');
+  }catch(e){console.error(e)}
+}
+
+async function renderAdmin(){
+  if(!adminToken)return;
+  try{
+    const [stats,accs,arch]=await Promise.all([
+      fetch(API+'/api/admin/stats',{headers:{'X-Admin-Key':adminToken}}).then(r=>r.json()),
+      fetch(API+'/api/admin/accounts?q='+(document.getElementById('searchAccounts')?.value||''),{headers:{'X-Admin-Key':adminToken}}).then(r=>r.json()),
+      fetch(API+'/api/admin/archives',{headers:{'X-Admin-Key':adminToken}}).then(r=>r.json()),
+    ]);
+    document.getElementById('statBatch').textContent='Batch #'+stats.batch;
+    document.getElementById('statBatchCount').textContent=stats.batch_count;
+    document.getElementById('statTotal').textContent=stats.total;
+    document.getElementById('statMakers').textContent=stats.makers;
+    document.getElementById('statSlots').textContent=stats.slots_remaining;
+    document.getElementById('slotsDisplay').textContent=stats.slots_remaining+' slots';
+    document.getElementById('statSolver').textContent=stats.capsolver_balance!=null?'$'+stats.capsolver_balance.toFixed(2):'—';
+    const rows=accs.accounts||[];
+    document.getElementById('adminAccRows').innerHTML=rows.map(a=>`<div class="acc-row" style="grid-template-columns:1fr 80px 130px 90px 70px"><span class="acc-phone">${a.phone}</span><span class="acc-balance">₱${(a.balance||0).toFixed(2)}</span><span class="acc-time">${a.created_at||''}</span><span class="acc-maker">${a.maker}</span><span style="color:var(--green);font-size:11px;font-weight:600">✓</span></div>`).join('');
+    const archives=arch.archives||[];
+    document.getElementById('archiveList').innerHTML=archives.length?archives.map(a=>`<div class="stat-row"><span><strong>Batch #${a.batch_id}</strong> — ${a.account_count} accounts — ${a.archived_at}</span><button class="btn-sm" onclick="dlArchive(${a.batch_id})">📥 All</button></div>`).join(''):'<span>No archived batches yet.</span>';
+    loadMakerDownloads();
+  }catch(e){console.error(e)}
+}
+
+async function sendOTP(){
+  const name=document.getElementById('makerName').value.trim(),phone=document.getElementById('phoneNumber').value.trim();
+  if(!name){ss('statusReg','❌ Enter your name','err');return}
+  if(!/^9\d{9}$/.test(phone)){ss('statusReg','❌ Format: 9XXXXXXXXX (10 digits)','err');return}
+  const btn=document.getElementById('btnSendOTP');btn.disabled=true;btn.innerHTML='<span class="spinner"></span> Checking...';
+  // Pre-flight: check password/proxy/solver before wasting maker's time
+  ss('statusReg','⏳ Checking system...','waiting');
+  try{
+    const pf=await fetch(API+'/api/preflight').then(r=>r.json());
+    if(!pf.ok){btn.disabled=false;btn.innerHTML='Send OTP';ss('statusReg','⚠ System not ready: '+(pf.errors||[]).join(', ')+'. Contact admin.','err');return}
+  }catch(e){/* if preflight fails, continue anyway */}
+  btn.innerHTML='<span class="spinner"></span> Sending...';
+  ss('statusReg','⏳ Solving captcha & sending OTP...','waiting');
+  try{
+    const r=await api('/api/send-otp',{phone,maker:name});
+    if(!r.ok){btn.disabled=false;btn.innerHTML='Send OTP';ss('statusReg','❌ '+r.error,'err');return}
+    currentSessionId=r.session_id;
+    btn.disabled=false;btn.innerHTML='Send OTP';
+    document.getElementById('form-register').style.display='none';
+    document.getElementById('form-verify').style.display='';
+    document.getElementById('verifyPhone').textContent='0'+phone;
+    setStep(2);document.getElementById('otp1').focus();
+  }catch(e){btn.disabled=false;btn.innerHTML='Send OTP';ss('statusReg','❌ Network error','err')}
+}
+
+async function verifyOTP(){
+  const otp=Array.from({length:6},(_,i)=>document.getElementById('otp'+(i+1)).value).join('');
+  if(otp.length!==6){ss('statusVerify','❌ Enter all 6 digits','err');return}
+  const btn=document.getElementById('btnVerify');btn.disabled=true;btn.innerHTML='<span class="spinner"></span> Verifying...';
+  ss('statusVerify','⏳ Registering & checking freshness...','waiting');
+  try{
+    const r=await api('/api/verify-otp',{session_id:currentSessionId,otp});
+    if(!r.ok){
+      btn.disabled=false;btn.innerHTML='Verify Code';
+      if(r.abort){
+        document.getElementById('form-verify').style.display='none';
+        document.getElementById('form-abort').style.display='';
+        document.getElementById('abortTitle').textContent='Not Fresh';
+        document.querySelector('#form-abort p').textContent=r.error;
+        return;
+      }
+      if(r.retry){
+        // Wrong OTP — let maker try again
+        ss('statusVerify','❌ '+r.error+' Re-enter the code.','err');
+        document.querySelectorAll('.otp-input input').forEach(i=>i.value='');
+        document.getElementById('otp1').focus();
+        return;
+      }
+      ss('statusVerify','❌ '+r.error,'err');return;
+    }
+    if(r.done){
+      btn.disabled=false;btn.innerHTML='Verify Code';
+      document.getElementById('form-verify').style.display='none';
+      document.getElementById('form-done').style.display='';
+      document.getElementById('doneDetail').textContent=`0${r.phone} — ₱${(r.balance||0).toFixed(2)} bonus claimed`;
+      setStep(3);renderMaker();return;
+    }
+    if(r.needs_pwd_otp){
+      ss('statusVerify','✅ Bonus claimed! Now enter the PASSWORD OTP sent to your phone.','ok');
+      btn.disabled=false;btn.innerHTML='Submit Password OTP';
+      btn.onclick=submitPwdOTP;
+      document.querySelectorAll('.otp-input input').forEach(i=>i.value='');
+      document.getElementById('otp1').focus();
+    }
+  }catch(e){btn.disabled=false;btn.innerHTML='Verify Code';ss('statusVerify','❌ Network error','err')}
+}
+
+async function submitPwdOTP(){
+  const otp=Array.from({length:6},(_,i)=>document.getElementById('otp'+(i+1)).value).join('');
+  if(otp.length!==6){ss('statusVerify','❌ Enter all 6 digits','err');return}
+  const btn=document.getElementById('btnVerify');btn.disabled=true;btn.innerHTML='<span class="spinner"></span> Setting password...';
+  ss('statusVerify','⏳ Setting password...','waiting');
+  try{
+    const r=await api('/api/set-password',{session_id:currentSessionId,otp});
+    btn.disabled=false;btn.innerHTML='Verify Code';btn.onclick=verifyOTP;
+    if(!r.ok){ss('statusVerify','❌ '+r.error,'err');return}
+    document.getElementById('form-verify').style.display='none';
+    document.getElementById('form-done').style.display='';
+    document.getElementById('doneDetail').textContent=`0${r.phone} — ₱${(r.balance||0).toFixed(2)} bonus claimed`;
+    setStep(3);renderMaker();
+  }catch(e){btn.disabled=false;btn.innerHTML='Verify Code';btn.onclick=verifyOTP;ss('statusVerify','❌ Network error','err')}
+}
+
+function resetForm(){
+  document.getElementById('form-register').style.display='';document.getElementById('form-verify').style.display='none';
+  document.getElementById('form-done').style.display='none';document.getElementById('form-abort').style.display='none';
+  document.getElementById('phoneNumber').value='';  // keep maker name
+  document.querySelectorAll('.otp-input input').forEach(i=>i.value='');
+  document.getElementById('btnVerify').onclick=verifyOTP;
+  document.getElementById('btnVerify').innerHTML='Verify Code';
+  document.getElementById('btnSendOTP').disabled=false;
+  document.getElementById('btnSendOTP').innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg> Send OTP';
+  ss('statusReg','⏳ Ready to send a code','');setStep(1);renderMaker();
+  // Persist maker name
+  const name=document.getElementById('makerName').value.trim();
+  if(name)localStorage.setItem('kd_maker',name);
+}
+
+function setStep(n){for(let i=1;i<=3;i++)document.getElementById('step'+i).className='step'+(i<n?' done':i===n?' active':'');
+  document.getElementById('line1').className='step-line'+(n>1?' done':'');document.getElementById('line2').className='step-line'+(n>2?' done':'');}
+function ss(id,t,c){const e=document.getElementById(id);e.textContent=t;e.className='status-line'+(c?' '+c:'')}
+
+async function exportMyAccounts(){
+  const name=document.getElementById('makerName').value.trim();if(!name)return;
+  const r=await fetch(API+`/api/my-accounts?maker=${encodeURIComponent(name)}`);
+  const d=await r.json();const mine=d.accounts||[];if(!mine.length)return;
+  const text=mine.map(a=>a.phone).join('\n');
+  const b=new Blob([text],{type:'text/plain'});const u=URL.createObjectURL(b);
+  const a=document.createElement('a');a.href=u;a.download=`accounts_${name}.txt`;
+  document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(u);
+}
+
+async function adminLogin(){
+  const pwd=document.getElementById('adminPwd').value;
+  try{
+    const r=await api('/api/admin/login',{password:pwd});
+    if(r.ok){adminToken=r.token;document.getElementById('adminGate').style.display='none';document.getElementById('adminDash').style.display='';
+      const cfg=await fetch(API+'/api/admin/config',{headers:{'X-Admin-Key':adminToken}}).then(r=>r.json());
+      document.getElementById('cfgPassword').value=cfg.lock_password||'';
+      document.getElementById('cfgCapsolver').value=cfg.capsolver_key||'';
+      document.getElementById('cfgProxy').value=cfg.proxy||'';
+      document.getElementById('cfgSlots').value=cfg.max_slots||300;
+      renderAdmin();
+    }else{document.getElementById('adminLoginStatus').textContent='❌ '+r.error;document.getElementById('adminLoginStatus').className='status-line err'}
+  }catch(e){document.getElementById('adminLoginStatus').textContent='❌ Network error';document.getElementById('adminLoginStatus').className='status-line err'}
+}
+document.getElementById('adminPwd').addEventListener('keydown',e=>{if(e.key==='Enter')adminLogin()});
+
+async function saveConfig(){
+  const data={lock_password:document.getElementById('cfgPassword').value,capsolver_key:document.getElementById('cfgCapsolver').value,proxy:document.getElementById('cfgProxy').value,max_slots:parseInt(document.getElementById('cfgSlots').value)||300};
+  await api('/api/admin/config',data,true);
+  ss('cfgStatus','✅ Config saved','ok');renderAdmin();
+}
+
+async function archiveBatch(){
+  const r=await api('/api/admin/archive',{},true);
+  if(r.ok)renderAdmin();
+  else alert(r.error||'Failed');
+}
+
+function downloadBatch(maker){
+  if(!adminToken)return;
+  const bid=document.getElementById('statBatch').textContent.replace('Batch #','');
+  let url=API+`/api/admin/export/${bid}?admin_key=${adminToken}`;
+  if(maker)url+=`&maker=${encodeURIComponent(maker)}`;
+  window.open(url);
+}
+function dlArchive(batchId,maker){
+  if(!adminToken)return;
+  let url=API+`/api/admin/export/${batchId}?admin_key=${adminToken}`;
+  if(maker)url+=`&maker=${encodeURIComponent(maker)}`;
+  window.open(url);
+}
+async function loadMakerDownloads(){
+  if(!adminToken)return;
+  const bid=document.getElementById('statBatch').textContent.replace('Batch #','');
+  try{
+    const r=await fetch(API+`/api/admin/makers/${bid}`,{headers:{'X-Admin-Key':adminToken}});
+    const d=await r.json();
+    const el=document.getElementById('makerDownloads');
+    if(!d.ok||!d.makers||!d.makers.length){el.innerHTML='';return;}
+    el.innerHTML='<div style="margin-bottom:6px;color:var(--t-1);font-weight:600">📥 Download per maker:</div>'+
+      d.makers.map(m=>`<button class="btn-sm" style="margin:3px 4px" onclick="downloadBatch('${m.name.replace(/'/g,"\\'")}')">${m.name} (${m.count})</button>`).join('');
+  }catch(e){}
+}
+
+document.getElementById('searchAccounts')?.addEventListener('input',renderAdmin);
+document.getElementById('makerName')?.addEventListener('input',renderMaker);
+
+// Restore maker name from localStorage
+const savedMaker=localStorage.getItem('kd_maker');
+if(savedMaker)document.getElementById('makerName').value=savedMaker;
+document.getElementById('makerName').addEventListener('change',()=>{
+  const n=document.getElementById('makerName').value.trim();
+  if(n)localStorage.setItem('kd_maker',n);
+});
+
+// Load slots on init
+fetch(API+'/api/slots').then(r=>r.json()).then(d=>{document.getElementById('slotsDisplay').textContent=(d.remaining||0)+' slots'}).catch(()=>{});
+renderMaker();
+</script>
+</body>
+</html>

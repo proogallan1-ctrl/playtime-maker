@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+config.json
+maker.db
+*.db-journal
