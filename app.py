@@ -482,7 +482,7 @@ def pt_claim_cashback(token, suid, did, ua):
         "Terminal": "128", "Ts": str(ts), "Sign": sign, "S": s, "Token": token,
         "sec-fetch-dest": "empty", "sec-fetch-mode": "cors", "sec-fetch-site": "cross-site"
     }
-    result = _run_async(_aio_post("https://io.playgame.zone/api/task/claim", json_data=params, headers=headers, use_proxy=False))
+    result = _run_async(_aio_post("https://io.playgame.zone/api/task/claim", json_data=params, headers=headers, use_proxy=True))
     print(f"[CLAIM] cashback: {result}")
     if result.get("code") != 200:
         raise Exception(f"Cashback: {result.get('msg','')} (code: {result.get('code')})")
@@ -505,7 +505,7 @@ def pt_send_pwd_otp(phone, token, did, ua, pre_cf=None):
         "terminal": terminal, "ts": str(ts), "sign": sign, "s": s
     }
     print(f"[PWD-OTP] sending to {phone}...")
-    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/sms/send/short/msg", data=params, headers=headers, use_proxy=False))
+    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/sms/send/short/msg", data=params, headers=headers, use_proxy=True))
     print(f"[PWD-OTP] response: {result}")
     if result.get("code") != 200:
         raise Exception(f"PWD OTP: {result.get('msg','')} (code: {result.get('code')})")
@@ -525,7 +525,7 @@ def pt_verify_pwd_otp(token, phone, otp, suid, did, ua):
         "terminal": terminal, "ts": str(ts), "sign": sign, "s": s
     }
     print(f"[PWD-VERIFY] verifying...")
-    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/sms/verify/short/msg/code", data=params, headers=headers, use_proxy=False))
+    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/sms/verify/short/msg/code", data=params, headers=headers, use_proxy=True))
     print(f"[PWD-VERIFY] response: {result}")
     if result.get("code") != 200:
         raise Exception(f"PWD verify: {result.get('msg','')} (code: {result.get('code')})")
@@ -548,7 +548,7 @@ def pt_set_password(token, phone, password, suid, did, ua, pre_cf=None):
         "terminal": terminal, "ts": str(ts), "sign": sign, "s": s
     }
     print(f"[SET-PWD] setting password...")
-    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/set/phone/passwd", data=params, headers=headers, use_proxy=False))
+    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/set/phone/passwd", data=params, headers=headers, use_proxy=True))
     print(f"[SET-PWD] response: {result}")
     if result.get("code") != 200:
         raise Exception(f"Set password failed: {result.get('msg','')} (code: {result.get('code')})")
