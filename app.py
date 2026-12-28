@@ -539,47 +539,59 @@ def pt_send_pwd_otp(phone, token, did, ua, pre_cf=None):
         raise Exception(f"PWD OTP: {result.get('msg','')} (code: {result.get('code')})")
 
 
-def pt_verify_pwd_otp(token, phone, otp, suid, did, ua):
-    """Verify pwd OTP. Matches working script lines 342-356. NO proxy."""
-    ts = int(time.time()); terminal = "128"
-    params = {"token": token, "phone": phone, "telephoneCode": "+63", "code": otp, "type": "22"}
-    sign = pt_gen_sign(params, terminal, ts)
-    s = pt_calc_s(sign, did, ts)
-    headers = {
-        "User-Agent": ua, "Content-Type": "application/x-www-form-urlencoded",
-        "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9",
-        "Origin": "https://www.playtime.com.ph", "Referer": "https://www.playtime.com.ph/",
-        "client-version": PT_VERSION, "dudd": did, "suid": suid,
-        "terminal": terminal, "ts": str(ts), "sign": sign, "s": s
-    }
-    print(f"[PWD-VERIFY] verifying...")
-    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/sms/verify/short/msg/code", data=params, headers=headers, use_proxy=True))
-    print(f"[PWD-VERIFY] response: {result}")
-    if result.get("code") != 200:
-        raise Exception(f"PWD verify: {result.get('msg','')} (code: {result.get('code')})")
-
-
-def pt_set_password(token, phone, password, suid, did, ua, pre_cf=None):
-    """Set password. Matches working script lines 358-377. NO proxy."""
+def pt_verify_and_set_password(token, phone, pwd_otp, password, suid, did, ua, pre_cf=None):
+    """Verify pwd OTP + set password in ONE aiohttp session (same connection).
+    Matches working script lines 342-377 — back-to-back, same session."""
     cf_token = pre_cf or solve_captcha(PT_SITEKEY_SIGNIN)
-    ts = int(time.time()); terminal = "128"
-    params = {"token": token, "phone": phone, "telephone_code": "+63",
-              "upd_column": "password", "password": hashlib.md5(password.encode()).hexdigest(), "type": "22"}
-    sign = pt_gen_sign(params, terminal, ts)
-    s = pt_calc_s(sign, did, ts)
-    headers = {
-        "User-Agent": ua, "Content-Type": "application/x-www-form-urlencoded",
-        "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9",
-        "Origin": "https://www.playtime.com.ph", "Referer": "https://www.playtime.com.ph/",
-        "client-version": PT_VERSION, "dudd": did, "suid": suid,
-        "cf-scene": "COMMON_INVISABLE", "cf-token": cf_token,
-        "terminal": terminal, "ts": str(ts), "sign": sign, "s": s
-    }
-    print(f"[SET-PWD] setting password...")
-    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/set/phone/passwd", data=params, headers=headers, use_proxy=True))
-    print(f"[SET-PWD] response: {result}")
-    if result.get("code") != 200:
-        raise Exception(f"Set password failed: {result.get('msg','')} (code: {result.get('code')})")
+
+    async def _do():
+        proxy = get_proxy_url(sticky_id=getattr(_proxy_sticky, 'session_id', None))
+        connector = aiohttp.TCPConnector(ssl=False)
+        ct = aiohttp.ClientTimeout(total=60)
+        async with aiohttp.ClientSession(connector=connector) as session:
+            # Step 1: Verify pwd OTP
+            ts1 = int(time.time()); terminal = "128"
+            params1 = {"token": token, "phone": phone, "telephoneCode": "+63", "code": pwd_otp, "type": "22"}
+            sign1 = pt_gen_sign(params1, terminal, ts1)
+            s1 = pt_calc_s(sign1, did, ts1)
+            headers1 = {
+                "User-Agent": ua, "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9",
+                "Origin": "https://www.playtime.com.ph", "Referer": "https://www.playtime.com.ph/",
+                "client-version": PT_VERSION, "dudd": did, "suid": suid,
+                "terminal": terminal, "ts": str(ts1), "sign": sign1, "s": s1
+            }
+            print(f"[PWD-VERIFY] verifying...")
+            async with session.post(f"{PT_BASE}/api/v2/sms/verify/short/msg/code",
+                                    data=params1, headers=headers1, proxy=proxy, timeout=ct) as resp:
+                r1 = await resp.json()
+            print(f"[PWD-VERIFY] response: {r1}")
+            if r1.get("code") != 200:
+                raise Exception(f"PWD verify: {r1.get('msg','')} (code: {r1.get('code')})")
+
+            # Step 2: Set password IMMEDIATELY in same session
+            ts2 = int(time.time())
+            params2 = {"token": token, "phone": phone, "telephone_code": "+63",
+                        "upd_column": "password", "password": hashlib.md5(password.encode()).hexdigest(), "type": "22"}
+            sign2 = pt_gen_sign(params2, terminal, ts2)
+            s2 = pt_calc_s(sign2, did, ts2)
+            headers2 = {
+                "User-Agent": ua, "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9",
+                "Origin": "https://www.playtime.com.ph", "Referer": "https://www.playtime.com.ph/",
+                "client-version": PT_VERSION, "dudd": did, "suid": suid,
+                "cf-scene": "COMMON_INVISABLE", "cf-token": cf_token,
+                "terminal": terminal, "ts": str(ts2), "sign": sign2, "s": s2
+            }
+            print(f"[SET-PWD] setting password (same session)...")
+            async with session.post(f"{PT_BASE}/api/v2/set/phone/passwd",
+                                    data=params2, headers=headers2, proxy=proxy, timeout=ct) as resp:
+                r2 = await resp.json()
+            print(f"[SET-PWD] response: {r2}")
+            if r2.get("code") != 200:
+                raise Exception(f"Set password failed: {r2.get('msg','')} (code: {r2.get('code')})")
+
+    _run_async(_do())
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -902,14 +914,11 @@ def api_set_password():
     password = cfg.get("lock_password", "")
 
     try:
-        # Use pre-solved captcha from verify step if available
         set_pwd_cf = sess.get("set_pwd_cf")
         print(f"[SET-PWD] has pre-solved cf: {'yes' if set_pwd_cf else 'no'}")
 
-        # Verify + set must happen back-to-back with NO delay
-        pt_verify_pwd_otp(token, phone, pwd_otp, suid, did, ua)
-        print(f"[SET-PWD] pwd OTP verified, setting password immediately...")
-        pt_set_password(token, phone, password, suid, did, ua, pre_cf=set_pwd_cf)
+        # Verify + set in ONE aiohttp session (same TCP connection, same proxy tunnel)
+        pt_verify_and_set_password(token, phone, pwd_otp, password, suid, did, ua, pre_cf=set_pwd_cf)
 
         # Save to DB
         conn = get_db()
