@@ -593,14 +593,22 @@ def pt_send_pwd_otp(phone, token, did, ua, pre_cf=None):
     }
 
     print(f"[PWD-OTP] sending to {phone} (pre_cf={'yes' if pre_cf else 'no'})...")
-    r = requests.post(
-        f"{PT_BASE}/api/v2/sms/send/short/msg",
-        data=params,
-        headers=headers,
-        proxies=get_proxy_dict(),
-        timeout=30,
-        verify=False,
-    )
+    for attempt in range(3):
+        try:
+            r = requests.post(
+                f"{PT_BASE}/api/v2/sms/send/short/msg",
+                data=params,
+                headers=headers,
+                proxies=get_proxy_dict(),
+                timeout=30,
+                verify=False,
+            )
+            break
+        except (requests.exceptions.ConnectionError, requests.exceptions.SSLError) as e:
+            print(f"[PWD-OTP] connection error attempt {attempt+1}: {e}")
+            if attempt == 2:
+                raise
+            time.sleep(2)
     print(f"[PWD-OTP] status={r.status_code} body={r.text[:200]}")
     try:
         result = r.json()
@@ -667,17 +675,29 @@ def pt_set_password(token, phone, password, suid, did, ua, pre_cf=None):
     headers["sign"] = sign
     headers["s"] = s
 
-    r = requests.post(
-        f"{PT_BASE}/api/v2/set/phone/passwd",
-        data=params,
-        headers=headers,
-        proxies=get_proxy_dict(),
-        timeout=30,
-        verify=False,
-    )
-    result = r.json()
-    if result.get("code") != 200:
-        raise Exception(f"Set password failed: {result.get('msg', '')} (code: {result.get('code')})")
+    # Retry on SSL/connection errors (proxy can drop mid-tunnel)
+    last_err = None
+    for attempt in range(3):
+        try:
+            r = requests.post(
+                f"{PT_BASE}/api/v2/set/phone/passwd",
+                data=params,
+                headers=headers,
+                proxies=get_proxy_dict(),
+                timeout=30,
+                verify=False,
+            )
+            result = r.json()
+            print(f"[SET-PWD] response: {result}")
+            if result.get("code") != 200:
+                raise Exception(f"Set password failed: {result.get('msg', '')} (code: {result.get('code')})")
+            return
+        except (requests.exceptions.ConnectionError, requests.exceptions.SSLError) as e:
+            last_err = e
+            print(f"[SET-PWD] connection error attempt {attempt+1}: {e}")
+            time.sleep(2)
+            continue
+    raise last_err or Exception("Set password failed after retries")
 
 
 # ═══════════════════════════════════════════════════════════════════════
