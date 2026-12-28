@@ -992,9 +992,13 @@ def api_set_password():
     password = cfg.get("lock_password", "")
 
     try:
+        # Solve set-password captcha FIRST, before verify, so it's fresh
+        print(f"[SET-PWD] solving captcha before verify+set...")
+        set_pwd_cf = solve_captcha(PT_SITEKEY_SIGNIN)
+        print(f"[SET-PWD] captcha ready, verifying pwd OTP...")
+
         pt_verify_pwd_otp(token, phone, pwd_otp, suid, did, ua)
-        # Use pre-solved captcha from session if available
-        set_pwd_cf = sess.get("set_pwd_cf")
+        print(f"[SET-PWD] pwd OTP verified, setting password...")
         pt_set_password(token, phone, password, suid, did, ua, pre_cf=set_pwd_cf)
 
         # Save to DB
