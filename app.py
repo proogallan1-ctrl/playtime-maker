@@ -655,8 +655,8 @@ def pt_verify_pwd_otp(token, phone, otp, suid, did, ua):
 
 
 def pt_set_password(token, phone, password, suid, did, ua, pre_cf=None):
-    """Set the account password."""
-    cf_token = pre_cf or solve_captcha(PT_SITEKEY_SIGNIN)
+    """Set the account password. Try without captcha first (like older PT),
+    then with captcha if rejected."""
     ts = int(time.time())
     terminal = "128"
     params = {
@@ -669,13 +669,18 @@ def pt_set_password(token, phone, password, suid, did, ua, pre_cf=None):
     }
     sign = pt_gen_sign(params, terminal, ts)
     s = pt_calc_s(sign, did, ts)
-    headers = pt_headers(did, ua, suid=suid, cf_token=cf_token, cf_scene="COMMON_INVISABLE")
+    # Try with pre-solved captcha if available, otherwise without
+    cf_token = pre_cf
+    if cf_token:
+        headers = pt_headers(did, ua, suid=suid, cf_token=cf_token, cf_scene="COMMON_INVISABLE")
+    else:
+        headers = pt_headers(did, ua, suid=suid)
     headers["terminal"] = terminal
     headers["ts"] = str(ts)
     headers["sign"] = sign
     headers["s"] = s
 
-    # Retry on SSL/connection errors (proxy can drop mid-tunnel)
+    # Retry on SSL/connection errors and 104100 (captcha/token issues)
     last_err = None
     for attempt in range(3):
         try:
@@ -688,10 +693,24 @@ def pt_set_password(token, phone, password, suid, did, ua, pre_cf=None):
                 verify=False,
             )
             result = r.json()
-            print(f"[SET-PWD] response: {result}")
-            if result.get("code") != 200:
-                raise Exception(f"Set password failed: {result.get('msg', '')} (code: {result.get('code')})")
-            return
+            print(f"[SET-PWD] attempt {attempt+1} response: {result}")
+            if result.get("code") == 200:
+                return
+            if result.get("code") == 104100 and attempt < 2:
+                # Captcha might be expired/invalid — solve fresh and retry
+                print(f"[SET-PWD] 104100, solving fresh captcha for retry...")
+                cf_token = solve_captcha(PT_SITEKEY_SIGNIN)
+                # Rebuild headers with new captcha + fresh timestamp
+                ts = int(time.time())
+                sign = pt_gen_sign(params, terminal, ts)
+                s = pt_calc_s(sign, did, ts)
+                headers = pt_headers(did, ua, suid=suid, cf_token=cf_token, cf_scene="COMMON_INVISABLE")
+                headers["terminal"] = terminal
+                headers["ts"] = str(ts)
+                headers["sign"] = sign
+                headers["s"] = s
+                continue
+            raise Exception(f"Set password failed: {result.get('msg', '')} (code: {result.get('code')})")
         except (requests.exceptions.ConnectionError, requests.exceptions.SSLError) as e:
             last_err = e
             print(f"[SET-PWD] connection error attempt {attempt+1}: {e}")
@@ -1012,13 +1031,9 @@ def api_set_password():
     password = cfg.get("lock_password", "")
 
     try:
-        # Use pre-solved captcha from verify step, or solve fresh if missing
+        # Use pre-solved captcha from verify step if available
         set_pwd_cf = sess.get("set_pwd_cf")
-        if not set_pwd_cf:
-            print(f"[SET-PWD] no pre-solved captcha, solving fresh...")
-            set_pwd_cf = solve_captcha(PT_SITEKEY_SIGNIN)
-        else:
-            print(f"[SET-PWD] using pre-solved captcha from verify step")
+        print(f"[SET-PWD] has pre-solved cf: {'yes' if set_pwd_cf else 'no'}")
 
         # Verify + set must happen back-to-back with NO delay
         pt_verify_pwd_otp(token, phone, pwd_otp, suid, did, ua)
