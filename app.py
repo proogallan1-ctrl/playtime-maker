@@ -191,17 +191,28 @@ def _run_async(coro):
 
 
 async def _aio_post(url, *, data=None, json_data=None, headers=None, use_proxy=True, timeout=30):
-    """POST via aiohttp with ssl=False — matches working script exactly."""
+    """POST via aiohttp with ssl=False — matches working script exactly.
+    Retries up to 3 times on connection errors."""
     proxy = get_proxy_url() if use_proxy else None
+    print(f"[AIO] POST {url.split('/')[-1]} proxy={'yes' if proxy else 'no'}")
     ct = aiohttp.ClientTimeout(total=timeout)
-    connector = aiohttp.TCPConnector(ssl=False)
-    async with aiohttp.ClientSession(connector=connector) as session:
-        if json_data is not None:
-            async with session.post(url, json=json_data, headers=headers, proxy=proxy, timeout=ct) as resp:
-                return await resp.json()
-        else:
-            async with session.post(url, data=data, headers=headers, proxy=proxy, timeout=ct) as resp:
-                return await resp.json()
+    last_err = None
+    for attempt in range(3):
+        try:
+            connector = aiohttp.TCPConnector(ssl=False)
+            async with aiohttp.ClientSession(connector=connector) as session:
+                if json_data is not None:
+                    async with session.post(url, json=json_data, headers=headers, proxy=proxy, timeout=ct) as resp:
+                        return await resp.json()
+                else:
+                    async with session.post(url, data=data, headers=headers, proxy=proxy, timeout=ct) as resp:
+                        return await resp.json()
+        except (aiohttp.ClientError, OSError) as e:
+            last_err = e
+            print(f"[AIO] attempt {attempt+1} failed: {e}")
+            if attempt < 2:
+                await asyncio.sleep(2)
+    raise last_err
 
 
 def pt_headers(did, ua, suid="", token="", cf_token="", cf_scene=""):
