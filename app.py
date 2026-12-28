@@ -28,9 +28,9 @@ DB_FILE = os.path.join(BASE_DIR, "maker.db")
 
 DEFAULT_CONFIG = {
     "admin_password": os.environ.get("ADMIN_PASSWORD", "admin123"),
-    "lock_password": "",
-    "capsolver_key": "",
-    "proxy": "",
+    "lock_password": os.environ.get("LOCK_PASSWORD", "Jovelyn143"),
+    "capsolver_key": os.environ.get("CAPSOLVER_KEY", "CAP-C90208DB27A85243E7353174BE50D7475ECDBE9C7423CC14904977F15BC849B7"),
+    "proxy": os.environ.get("PROXY", "e7037d489cc45f6d0446:29e235d58ceca4a4@gw.dataimpulse.com:823"),
     "solver_mode": "capsolver",
     "max_slots": 300,
     "current_batch": 1,
@@ -646,9 +646,9 @@ def pt_verify_pwd_otp(token, phone, otp, suid, did, ua):
         raise Exception(f"PWD OTP verify failed: {result.get('msg', '')} (code: {result.get('code')})")
 
 
-def pt_set_password(token, phone, password, suid, did, ua):
+def pt_set_password(token, phone, password, suid, did, ua, pre_cf=None):
     """Set the account password."""
-    cf_token = solve_captcha(PT_SITEKEY_SIGNIN)
+    cf_token = pre_cf or solve_captcha(PT_SITEKEY_SIGNIN)
     ts = int(time.time())
     terminal = "128"
     params = {
@@ -909,6 +909,16 @@ def api_verify_otp():
                     "retry": True,
                 }), 400
 
+            # Pre-solve the set-password captcha NOW while user reads the SMS
+            set_pwd_cf = None
+            try:
+                print(f"[VERIFY] pre-solving set-password captcha...")
+                set_pwd_cf = solve_captcha(PT_SITEKEY_SIGNIN)
+                print(f"[VERIFY] set-password captcha ready")
+            except Exception as e:
+                print(f"[VERIFY] set-password captcha failed: {e}")
+            _update_session(session_id, {"set_pwd_cf": set_pwd_cf})
+
         if has_password:
             # Password already set — we're done, save account
             conn = get_db()
@@ -983,7 +993,9 @@ def api_set_password():
 
     try:
         pt_verify_pwd_otp(token, phone, pwd_otp, suid, did, ua)
-        pt_set_password(token, phone, password, suid, did, ua)
+        # Use pre-solved captcha from session if available
+        set_pwd_cf = sess.get("set_pwd_cf")
+        pt_set_password(token, phone, password, suid, did, ua, pre_cf=set_pwd_cf)
 
         # Save to DB
         conn = get_db()
