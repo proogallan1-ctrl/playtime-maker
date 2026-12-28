@@ -3,11 +3,13 @@ KDeSteenPT Maker Panel — Flask Backend
 PlayTime account registration with CapSolver + proxy.
 """
 
+import asyncio
 import hashlib
 import json
 import os
 import re
 import sqlite3
+import aiohttp
 import time
 import uuid
 from datetime import datetime
@@ -168,6 +170,38 @@ def get_proxy_dict():
         return {}
     url = f"http://{p}" if not p.startswith("http") else p
     return {"http": url, "https": url}
+
+
+def get_proxy_url():
+    """Return proxy URL for aiohttp (http://user:pass@host:port)."""
+    cfg = load_config()
+    p = cfg.get("proxy", "")
+    if not p:
+        return None
+    return f"http://{p}" if not p.startswith("http") else p
+
+
+def _run_async(coro):
+    """Run an async coroutine from sync Flask context."""
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
+async def _aio_post(url, *, data=None, json_data=None, headers=None, use_proxy=True, timeout=30):
+    """POST via aiohttp with ssl=False — matches working script exactly."""
+    proxy = get_proxy_url() if use_proxy else None
+    ct = aiohttp.ClientTimeout(total=timeout)
+    connector = aiohttp.TCPConnector(ssl=False)
+    async with aiohttp.ClientSession(connector=connector) as session:
+        if json_data is not None:
+            async with session.post(url, json=json_data, headers=headers, proxy=proxy, timeout=ct) as resp:
+                return await resp.json()
+        else:
+            async with session.post(url, data=data, headers=headers, proxy=proxy, timeout=ct) as resp:
+                return await resp.json()
 
 
 def pt_headers(did, ua, suid="", token="", cf_token="", cf_scene=""):
@@ -348,375 +382,176 @@ def capsolver_balance():
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# PLAYTIME API CALLS
+# PLAYTIME API CALLS — aiohttp with ssl=False (matches working script)
 # ═══════════════════════════════════════════════════════════════════════
 def pt_send_otp(phone, did, ua):
-    """Send registration OTP. Solve captcha, send OTP, then pre-solve sign-in captcha."""
-
-    print(f"[OTP] Solving captcha for OTP send...")
-    t0 = time.time()
-    try:
-        cf_token = solve_captcha(PT_SITEKEY)
-        print(f"[OTP] Captcha solved in {time.time()-t0:.1f}s, token={cf_token[:20]}...")
-    except Exception as e:
-        print(f"[OTP] Captcha FAILED in {time.time()-t0:.1f}s: {e}")
-        cf_token = None
-
-    ts = int(time.time())
-    terminal = "128"
-    params = {
-        "phone": phone,
-        "type": "2",
-        "appPackageName": "com.playmate.playzone",
-        "telephoneCode": "+63",
-        "deviceId": did,
-    }
+    """Send registration OTP. Matches working script lines 263-286."""
+    cf_token = solve_captcha(PT_SITEKEY)
+    ts = int(time.time()); terminal = "128"
+    params = {"phone": phone, "type": "2", "appPackageName": "com.playmate.playzone",
+              "telephoneCode": "+63", "deviceId": did}
     sign = pt_gen_sign(params, terminal, ts)
     s = pt_calc_s(sign, did, ts)
-    headers = pt_headers(did, ua, cf_token=cf_token, cf_scene="COMMON_MANAGED" if cf_token else "")
-    headers["terminal"] = terminal
-    headers["ts"] = str(ts)
-    headers["sign"] = sign
-    headers["s"] = s
-
-    print(f"[OTP] Sending OTP to {phone} (has_captcha={cf_token is not None})...")
-    r = requests.post(
-        f"{PT_BASE}/api/v2/sms/send/short/msg",
-        data=params,
-        headers=headers,
-        proxies=get_proxy_dict(),
-        timeout=30,
-        verify=False,
-    )
-    result = r.json()
-    print(f"[OTP] Send response: {result}")
+    headers = {
+        "User-Agent": ua, "Content-Type": "application/x-www-form-urlencoded",
+        "Origin": "https://www.playtime.com.ph", "Referer": "https://www.playtime.com.ph/",
+        "client-version": PT_VERSION, "dudd": did,
+        "terminal": terminal, "ts": str(ts), "sign": sign, "s": s,
+        "cf-scene": "COMMON_MANAGED", "cf-token": cf_token,
+        "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9"
+    }
+    print(f"[OTP] Sending to {phone}...")
+    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/sms/send/short/msg", data=params, headers=headers, use_proxy=True))
+    print(f"[OTP] Response: {result}")
     if result.get("code") != 200:
-        raise Exception(f"OTP send: {result.get('msg', '')} (code: {result.get('code')})")
-
-    # Pre-solve the sign-in captcha while user reads their SMS
-    print(f"[OTP] Pre-solving sign-in captcha...")
-    t1 = time.time()
+        raise Exception(f"OTP send: {result.get('msg','')} (code: {result.get('code')})")
+    # Pre-solve sign-in captcha
     signin_cf = None
     try:
         signin_cf = solve_captcha(PT_SITEKEY_SIGNIN)
-        print(f"[OTP] Sign-in captcha pre-solved in {time.time()-t1:.1f}s")
     except Exception as e:
-        print(f"[OTP] Sign-in pre-solve failed in {time.time()-t1:.1f}s: {e}")
+        print(f"[OTP] sign-in pre-solve failed: {e}")
     return signin_cf
 
 
 def pt_sign_in(phone, otp, did, ua, pre_cf_token=None):
-    """Register/sign-in with OTP.
-    Strategy: try WITH captcha first (like working SELLER1.py), fallback to WITHOUT (like older LAWLIET_ALL__28_.py)."""
-    cf_token = pre_cf_token  # may be None
-    ts = int(time.time())
-    terminal = "128"
-    idfa = f"{rand_device_id()[:8]}-{rand_device_id()[:4]}-{rand_device_id()[:4]}-{rand_device_id()[:4]}-{uuid.uuid4().hex[:12]}"
-
-    # Build params — conditionally include cf-token
+    """Sign in with OTP. Matches working script lines 288-320."""
+    cf_token = pre_cf_token or solve_captcha(PT_SITEKEY_SIGNIN)
+    ts = int(time.time()); terminal = "128"
+    idfa = f"{rand_device_id()[:8]}-{rand_device_id()[:4]}-{rand_device_id()[:4]}-{rand_device_id()[:4]}-{rand_device_id()[:12]}"
     params = {
-        "appChannel": "h5",
-        "appPackageName": "com.playmate.playzone",
-        "deviceId": did,
-        "deviceModel": "WEB",
-        "deviceVersion": "WEB",
-        "appVersion": PT_VERSION,
-        "version": PT_VERSION,
-        "sysTimezone": "null",
-        "sysLanguage": "null",
-        "source": "4",
-        "isNative": "0",
-        "telephoneCode": "+63",
-        "registration_channel": "H5",
-        "phone": phone,
-        "verifyCode": otp,
-        "referral_code": "",
-        "type": "2",
-        "idfa": idfa,
-        "gclid": "",
-        "gbraid": "",
-        "wbraid": "",
-        "twclid": "",
+        "appChannel": "h5", "appPackageName": "com.playmate.playzone",
+        "deviceId": did, "deviceModel": "WEB", "deviceVersion": "WEB",
+        "appVersion": PT_VERSION, "version": PT_VERSION,
+        "sysTimezone": "null", "sysLanguage": "null",
+        "source": "4", "isNative": "0", "telephoneCode": "+63",
+        "registration_channel": "H5", "phone": phone, "verifyCode": otp,
+        "referral_code": "", "type": "2",
+        "cf-token": cf_token, "cf-scene": "COMMON_INVISABLE",
+        "idfa": idfa, "gclid": "", "gbraid": "", "wbraid": "", "twclid": ""
     }
-
-    # If we have a captcha token, include it in body + headers (like working SELLER1.py)
-    if cf_token:
-        params["cf-token"] = cf_token
-        params["cf-scene"] = "COMMON_INVISABLE"
-
     sign = pt_gen_sign(params, terminal, ts)
     s = pt_calc_s(sign, did, ts)
-
     headers = {
-        "User-Agent": ua,
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Accept": "*/*",
-        "Accept-Language": "en-US,en;q=0.9",
-        "Origin": "https://www.playtime.com.ph",
-        "Referer": "https://www.playtime.com.ph/",
-        "client-version": PT_VERSION,
-        "dudd": did,
-        "terminal": terminal,
-        "ts": str(ts),
-        "sign": sign,
-        "s": s,
+        "User-Agent": ua, "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9",
+        "Origin": "https://www.playtime.com.ph", "Referer": "https://www.playtime.com.ph/",
+        "client-version": PT_VERSION, "dudd": did,
+        "cf-scene": "COMMON_INVISABLE", "cf-token": cf_token,
+        "terminal": terminal, "ts": str(ts), "sign": sign, "s": s
     }
-    if cf_token:
-        headers["cf-scene"] = "COMMON_INVISABLE"
-        headers["cf-token"] = cf_token
-
-    has_cf = "cf-token" in params
-    print(f"[DEBUG] sign-in phone={phone} otp={otp} has_cf_in_body={has_cf} has_cf_in_headers={'cf-token' in headers}")
-    print(f"[DEBUG] sign-in proxy={get_proxy_dict()}")
-    print(f"[DEBUG] sign-in did={did} version={PT_VERSION}")
-
-    r = requests.post(
-        f"{PT_BASE}/api/v2/player/sign-in",
-        data=params,
-        headers=headers,
-        proxies=get_proxy_dict(),
-        timeout=30,
-        verify=False,
-    )
-    result = r.json()
-    print(f"[DEBUG] sign-in FULL response: {result}")
+    print(f"[SIGN-IN] phone={phone} otp={otp}")
+    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/player/sign-in", data=params, headers=headers, use_proxy=True))
+    print(f"[SIGN-IN] code={result.get('code')}")
     if result.get("code") != 200:
-        raise Exception(f"{result.get('msg', '')} (code: {result.get('code')})")
-    d = result.get("data", {})
-    ui = d.get("user_info", {})
-    return {
-        "token": d.get("token"),
-        "suid": ui.get("suid"),
-        "login_password": ui.get("login_password"),
-    }
+        raise Exception(f"{result.get('msg','')} (code: {result.get('code')})")
+    d = result.get("data", {}); ui = d.get("user_info", {})
+    return {"token": d.get("token"), "suid": ui.get("suid"), "login_password": ui.get("login_password")}
 
 
 def pt_check_balance(token, suid, did, ua):
-    """Check PlayTime balance. Returns float."""
-    ts = int(time.time())
-    terminal = "128"
+    """Check balance. Matches working script lines 379-395."""
+    ts = int(time.time()); terminal = "128"
     params = {"token": token}
     sign = pt_gen_sign(params, terminal, ts)
     s = pt_calc_s(sign, did, ts)
-    headers = pt_headers(did, ua, suid=suid)
-    headers["terminal"] = terminal
-    headers["ts"] = str(ts)
-    headers["sign"] = sign
-    headers["s"] = s
-
-    r = requests.post(
-        f"{PT_BASE}/api/v2/jili/backhall",
-        data=params,
-        headers=headers,
-        proxies=get_proxy_dict(),
-        timeout=30,
-        verify=False,
-    )
-    result = r.json()
+    headers = {
+        "User-Agent": ua, "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9",
+        "Origin": "https://www.playtime.com.ph", "Referer": "https://www.playtime.com.ph/",
+        "client-version": PT_VERSION, "dudd": did, "suid": suid,
+        "terminal": terminal, "ts": str(ts), "sign": sign, "s": s
+    }
+    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/jili/backhall", data=params, headers=headers, use_proxy=True))
     if result.get("code") != 200:
-        raise Exception(f"Balance check failed (code: {result.get('code')})")
+        raise Exception(f"Balance failed (code: {result.get('code')})")
     return result.get("balance", 0) / 100.0
 
 
 def pt_claim_cashback(token, suid, did, ua):
-    """Claim the free ₱20 registration bonus."""
-    ts = int(time.time())
-    terminal = "128"
+    """Claim ₱20 bonus. Matches working script lines 397-414."""
+    ts = int(time.time()); terminal = "128"
     sign = pt_gen_sign({"token": token, "update_type": "94"}, terminal, ts)
     s = pt_calc_s(sign, did, ts)
-    params = {
-        "token": token,
-        "update_type": 94,
-        "task_id": None,
-        "task_type": None,
-        "bonus_id": None,
-    }
+    params = {"token": token, "update_type": 94, "task_id": None, "task_type": None, "bonus_id": None}
     headers = {
-        "User-Agent": ua,
-        "Content-Type": "application/json",
-        "Accept": "*/*",
-        "Origin": "https://www.ptgaming.ph",
-        "Referer": "https://www.ptgaming.ph/",
-        "Client-Version": "2.9.4",
-        "Dudd": did,
-        "Suid": suid,
-        "Terminal": "128",
-        "Ts": str(ts),
-        "Sign": sign,
-        "S": s,
-        "Token": token,
+        "User-Agent": ua, "Content-Type": "application/json",
+        "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9",
+        "Origin": "https://www.ptgaming.ph", "Referer": "https://www.ptgaming.ph/",
+        "Client-Version": "2.9.4", "Dudd": did, "Suid": suid,
+        "Terminal": "128", "Ts": str(ts), "Sign": sign, "S": s, "Token": token,
+        "sec-fetch-dest": "empty", "sec-fetch-mode": "cors", "sec-fetch-site": "cross-site"
     }
-    r = requests.post(
-        "https://io.playgame.zone/api/task/claim",
-        json=params,
-        headers=headers,
-        proxies=get_proxy_dict(),
-        timeout=30,
-        verify=False,
-    )
-    result = r.json()
-    print(f"[CLAIM] cashback response: {result}")
+    result = _run_async(_aio_post("https://io.playgame.zone/api/task/claim", json_data=params, headers=headers, use_proxy=False))
+    print(f"[CLAIM] cashback: {result}")
     if result.get("code") != 200:
-        raise Exception(f"Cashback claim failed: {result.get('msg', '')} (code: {result.get('code')})")
+        raise Exception(f"Cashback: {result.get('msg','')} (code: {result.get('code')})")
     return result.get("data", {}).get("cashback", 0)
 
 
 def pt_send_pwd_otp(phone, token, did, ua, pre_cf=None):
-    """Send password-set OTP. Matches working script — NO proxy on this endpoint."""
+    """Send pwd OTP. Matches working script lines 322-340. NO proxy."""
     cf_token = pre_cf or solve_captcha(PT_SITEKEY)
-    ts = int(time.time())
-    terminal = "128"
-    params = {
-        "phone": phone,
-        "telephoneCode": "+63",
-        "type": "22",
-        "deviceId": did,
-    }
+    ts = int(time.time()); terminal = "128"
+    params = {"phone": phone, "telephoneCode": "+63", "type": "22", "deviceId": did}
     sign = pt_gen_sign(params, terminal, ts)
     s = pt_calc_s(sign, did, ts)
-    # Working script: cf-token in HEADER only, NO proxy, NO token header
     headers = {
-        "User-Agent": ua,
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Accept": "*/*",
-        "Accept-Language": "en-US,en;q=0.9",
-        "Origin": "https://www.playtime.com.ph",
-        "Referer": "https://www.playtime.com.ph/",
-        "client-version": PT_VERSION,
-        "dudd": did,
-        "cf-scene": "COMMON_MANAGED",
-        "cf-token": cf_token,
-        "terminal": terminal,
-        "ts": str(ts),
-        "sign": sign,
-        "s": s,
+        "User-Agent": ua, "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9",
+        "Origin": "https://www.playtime.com.ph", "Referer": "https://www.playtime.com.ph/",
+        "client-version": PT_VERSION, "dudd": did,
+        "cf-scene": "COMMON_MANAGED", "cf-token": cf_token,
+        "terminal": terminal, "ts": str(ts), "sign": sign, "s": s
     }
-
-    print(f"[PWD-OTP] sending to {phone} (pre_cf={'yes' if pre_cf else 'no'})...")
-    for attempt in range(3):
-        try:
-            r = requests.post(
-                f"{PT_BASE}/api/v2/sms/send/short/msg",
-                data=params,
-                headers=headers,
-                proxies=get_proxy_dict(),
-                timeout=30,
-                verify=False,
-            )
-            break
-        except (requests.exceptions.ConnectionError, requests.exceptions.SSLError) as e:
-            print(f"[PWD-OTP] connection error attempt {attempt+1}: {e}")
-            if attempt == 2:
-                raise
-            time.sleep(2)
-    print(f"[PWD-OTP] status={r.status_code} body={r.text[:200]}")
-    try:
-        result = r.json()
-    except Exception:
-        raise Exception(f"PWD OTP returned non-JSON (HTTP {r.status_code}): {r.text[:100]}")
+    print(f"[PWD-OTP] sending to {phone}...")
+    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/sms/send/short/msg", data=params, headers=headers, use_proxy=False))
+    print(f"[PWD-OTP] response: {result}")
     if result.get("code") != 200:
-        raise Exception(f"PWD OTP send failed: {result.get('msg', '')} (code: {result.get('code')})")
+        raise Exception(f"PWD OTP: {result.get('msg','')} (code: {result.get('code')})")
 
 
 def pt_verify_pwd_otp(token, phone, otp, suid, did, ua):
-    """Verify password OTP."""
-    ts = int(time.time())
-    terminal = "128"
-    params = {
-        "token": token,
-        "phone": phone,
-        "telephoneCode": "+63",
-        "code": otp,
-        "type": "22",
-    }
+    """Verify pwd OTP. Matches working script lines 342-356. NO proxy."""
+    ts = int(time.time()); terminal = "128"
+    params = {"token": token, "phone": phone, "telephoneCode": "+63", "code": otp, "type": "22"}
     sign = pt_gen_sign(params, terminal, ts)
     s = pt_calc_s(sign, did, ts)
-    headers = pt_headers(did, ua, suid=suid)
-    headers["terminal"] = terminal
-    headers["ts"] = str(ts)
-    headers["sign"] = sign
-    headers["s"] = s
-
-    r = requests.post(
-        f"{PT_BASE}/api/v2/sms/verify/short/msg/code",
-        data=params,
-        headers=headers,
-        proxies=get_proxy_dict(),
-        timeout=30,
-        verify=False,
-    )
-    print(f"[PWD-VERIFY] status={r.status_code} body={r.text[:200]}")
-    try:
-        result = r.json()
-    except Exception:
-        raise Exception(f"PWD verify returned non-JSON (HTTP {r.status_code}): {r.text[:100]}")
+    headers = {
+        "User-Agent": ua, "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9",
+        "Origin": "https://www.playtime.com.ph", "Referer": "https://www.playtime.com.ph/",
+        "client-version": PT_VERSION, "dudd": did, "suid": suid,
+        "terminal": terminal, "ts": str(ts), "sign": sign, "s": s
+    }
+    print(f"[PWD-VERIFY] verifying...")
+    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/sms/verify/short/msg/code", data=params, headers=headers, use_proxy=False))
+    print(f"[PWD-VERIFY] response: {result}")
     if result.get("code") != 200:
-        raise Exception(f"PWD OTP verify failed: {result.get('msg', '')} (code: {result.get('code')})")
+        raise Exception(f"PWD verify: {result.get('msg','')} (code: {result.get('code')})")
 
 
 def pt_set_password(token, phone, password, suid, did, ua, pre_cf=None):
-    """Set the account password. Try without captcha first (like older PT),
-    then with captcha if rejected."""
-    ts = int(time.time())
-    terminal = "128"
-    params = {
-        "token": token,
-        "phone": phone,
-        "telephone_code": "+63",
-        "upd_column": "password",
-        "password": hashlib.md5(password.encode()).hexdigest(),
-        "type": "22",
-    }
+    """Set password. Matches working script lines 358-377. NO proxy."""
+    cf_token = pre_cf or solve_captcha(PT_SITEKEY_SIGNIN)
+    ts = int(time.time()); terminal = "128"
+    params = {"token": token, "phone": phone, "telephone_code": "+63",
+              "upd_column": "password", "password": hashlib.md5(password.encode()).hexdigest(), "type": "22"}
     sign = pt_gen_sign(params, terminal, ts)
     s = pt_calc_s(sign, did, ts)
-    # Try with pre-solved captcha if available, otherwise without
-    cf_token = pre_cf
-    if cf_token:
-        headers = pt_headers(did, ua, suid=suid, cf_token=cf_token, cf_scene="COMMON_INVISABLE")
-    else:
-        headers = pt_headers(did, ua, suid=suid)
-    headers["terminal"] = terminal
-    headers["ts"] = str(ts)
-    headers["sign"] = sign
-    headers["s"] = s
-
-    # Retry on SSL/connection errors and 104100 (captcha/token issues)
-    last_err = None
-    for attempt in range(3):
-        try:
-            r = requests.post(
-                f"{PT_BASE}/api/v2/set/phone/passwd",
-                data=params,
-                headers=headers,
-                proxies=get_proxy_dict(),
-                timeout=30,
-                verify=False,
-            )
-            result = r.json()
-            print(f"[SET-PWD] attempt {attempt+1} response: {result}")
-            if result.get("code") == 200:
-                return
-            if result.get("code") == 104100 and attempt < 2:
-                # Captcha IP must match proxy IP — use CapSolver WITH proxy
-                print(f"[SET-PWD] 104100, solving via CapSolver+proxy for retry...")
-                cf_token = capsolver_solve(PT_SITEKEY_SIGNIN)
-                # Rebuild headers with new captcha + fresh timestamp
-                ts = int(time.time())
-                sign = pt_gen_sign(params, terminal, ts)
-                s = pt_calc_s(sign, did, ts)
-                headers = pt_headers(did, ua, suid=suid, cf_token=cf_token, cf_scene="COMMON_INVISABLE")
-                headers["terminal"] = terminal
-                headers["ts"] = str(ts)
-                headers["sign"] = sign
-                headers["s"] = s
-                continue
-            raise Exception(f"Set password failed: {result.get('msg', '')} (code: {result.get('code')})")
-        except (requests.exceptions.ConnectionError, requests.exceptions.SSLError) as e:
-            last_err = e
-            print(f"[SET-PWD] connection error attempt {attempt+1}: {e}")
-            time.sleep(2)
-            continue
-    raise last_err or Exception("Set password failed after retries")
+    headers = {
+        "User-Agent": ua, "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9",
+        "Origin": "https://www.playtime.com.ph", "Referer": "https://www.playtime.com.ph/",
+        "client-version": PT_VERSION, "dudd": did, "suid": suid,
+        "cf-scene": "COMMON_INVISABLE", "cf-token": cf_token,
+        "terminal": terminal, "ts": str(ts), "sign": sign, "s": s
+    }
+    print(f"[SET-PWD] setting password...")
+    result = _run_async(_aio_post(f"{PT_BASE}/api/v2/set/phone/passwd", data=params, headers=headers, use_proxy=False))
+    print(f"[SET-PWD] response: {result}")
+    if result.get("code") != 200:
+        raise Exception(f"Set password failed: {result.get('msg','')} (code: {result.get('code')})")
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -951,9 +786,8 @@ def api_verify_otp():
             # Pre-solve the set-password captcha NOW while user reads the SMS
             set_pwd_cf = None
             try:
-                # Must use CapSolver WITH proxy — captcha IP must match proxy IP
-                print(f"[VERIFY] pre-solving set-password captcha (CapSolver+proxy)...")
-                set_pwd_cf = capsolver_solve(PT_SITEKEY_SIGNIN)
+                print(f"[VERIFY] pre-solving set-password captcha...")
+                set_pwd_cf = solve_captcha(PT_SITEKEY_SIGNIN)
                 print(f"[VERIFY] set-password captcha ready")
             except Exception as e:
                 print(f"[VERIFY] set-password captcha failed: {e}")
