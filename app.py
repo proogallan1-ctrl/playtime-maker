@@ -597,6 +597,7 @@ def pt_send_pwd_otp(phone, token, did, ua, pre_cf=None):
         f"{PT_BASE}/api/v2/sms/send/short/msg",
         data=params,
         headers=headers,
+        proxies=get_proxy_dict(),
         timeout=30,
         verify=False,
     )
@@ -632,6 +633,7 @@ def pt_verify_pwd_otp(token, phone, otp, suid, did, ua):
         f"{PT_BASE}/api/v2/sms/verify/short/msg/code",
         data=params,
         headers=headers,
+        proxies=get_proxy_dict(),
         timeout=30,
         verify=False,
     )
@@ -669,6 +671,7 @@ def pt_set_password(token, phone, password, suid, did, ua):
         f"{PT_BASE}/api/v2/set/phone/passwd",
         data=params,
         headers=headers,
+        proxies=get_proxy_dict(),
         timeout=30,
         verify=False,
     )
