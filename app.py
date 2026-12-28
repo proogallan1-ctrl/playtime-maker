@@ -697,9 +697,9 @@ def pt_set_password(token, phone, password, suid, did, ua, pre_cf=None):
             if result.get("code") == 200:
                 return
             if result.get("code") == 104100 and attempt < 2:
-                # Captcha might be expired/invalid — solve fresh and retry
-                print(f"[SET-PWD] 104100, solving fresh captcha for retry...")
-                cf_token = solve_captcha(PT_SITEKEY_SIGNIN)
+                # Captcha IP must match proxy IP — use CapSolver WITH proxy
+                print(f"[SET-PWD] 104100, solving via CapSolver+proxy for retry...")
+                cf_token = capsolver_solve(PT_SITEKEY_SIGNIN)
                 # Rebuild headers with new captcha + fresh timestamp
                 ts = int(time.time())
                 sign = pt_gen_sign(params, terminal, ts)
@@ -951,8 +951,9 @@ def api_verify_otp():
             # Pre-solve the set-password captcha NOW while user reads the SMS
             set_pwd_cf = None
             try:
-                print(f"[VERIFY] pre-solving set-password captcha...")
-                set_pwd_cf = solve_captcha(PT_SITEKEY_SIGNIN)
+                # Must use CapSolver WITH proxy — captcha IP must match proxy IP
+                print(f"[VERIFY] pre-solving set-password captcha (CapSolver+proxy)...")
+                set_pwd_cf = capsolver_solve(PT_SITEKEY_SIGNIN)
                 print(f"[VERIFY] set-password captcha ready")
             except Exception as e:
                 print(f"[VERIFY] set-password captcha failed: {e}")
