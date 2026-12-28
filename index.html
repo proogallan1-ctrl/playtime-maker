@@ -282,8 +282,18 @@ async function api(path, body, admin=false) {
   if (admin && adminToken) opts.headers['X-Admin-Key'] = adminToken;
   if (body) opts.body = JSON.stringify(body);
   else opts.method = 'GET';
-  const r = await fetch(API + path, opts);
-  return r.json();
+  const ac = new AbortController();
+  const tid = setTimeout(() => ac.abort(), 180000); // 3 min timeout
+  opts.signal = ac.signal;
+  try {
+    const r = await fetch(API + path, opts);
+    clearTimeout(tid);
+    return r.json();
+  } catch(e) {
+    clearTimeout(tid);
+    if (e.name === 'AbortError') throw new Error('Request timed out. Try again.');
+    throw e;
+  }
 }
 
 async function renderMaker(){
