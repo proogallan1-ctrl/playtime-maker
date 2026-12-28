@@ -92,7 +92,15 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_accounts_batch ON accounts(batch);
         CREATE INDEX IF NOT EXISTS idx_accounts_maker ON accounts(maker);
+        CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY,
+            data TEXT NOT NULL,
+            created_at REAL NOT NULL
+        );
     """)
+    # Clean old sessions on startup
+    conn.execute("DELETE FROM sessions WHERE created_at < ?", (time.time() - 600,))
+    conn.commit()
     conn.close()
 
 
@@ -642,10 +650,48 @@ def pt_set_password(token, phone, password, suid, did, ua):
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# SESSION STORE (in-memory, per registration flow)
+# SESSION STORE (SQLite-backed, survives restarts)
 # ═══════════════════════════════════════════════════════════════════════
-_sessions = {}  # session_id -> {phone, did, ua, token, suid, ...}
 _session_lock = Lock()
+
+
+def _save_session(session_id, data):
+    conn = get_db()
+    conn.execute(
+        "INSERT OR REPLACE INTO sessions (id, data, created_at) VALUES (?, ?, ?)",
+        (session_id, json.dumps(data), data.get("created", time.time())),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _load_session(session_id):
+    conn = get_db()
+    row = conn.execute("SELECT data FROM sessions WHERE id=?", (session_id,)).fetchone()
+    conn.close()
+    if not row:
+        return None
+    sess = json.loads(row["data"])
+    # Expire after 10 minutes
+    if time.time() - sess.get("created", 0) > 600:
+        _delete_session(session_id)
+        return None
+    return sess
+
+
+def _update_session(session_id, updates):
+    sess = _load_session(session_id)
+    if not sess:
+        return
+    sess.update(updates)
+    _save_session(session_id, sess)
+
+
+def _delete_session(session_id):
+    conn = get_db()
+    conn.execute("DELETE FROM sessions WHERE id=?", (session_id,))
+    conn.commit()
+    conn.close()
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -723,15 +769,14 @@ def api_send_otp():
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)[:200]}), 500
 
-    with _session_lock:
-        _sessions[session_id] = {
-            "phone": phone,
-            "maker": maker,
-            "did": did,
-            "ua": ua,
-            "signin_cf": signin_cf,  # pre-solved captcha for instant sign-in
-            "created": time.time(),
-        }
+    _save_session(session_id, {
+        "phone": phone,
+        "maker": maker,
+        "did": did,
+        "ua": ua,
+        "signin_cf": signin_cf,
+        "created": time.time(),
+    })
 
     return jsonify({"ok": True, "session_id": session_id})
 
@@ -746,8 +791,7 @@ def api_verify_otp():
     if not otp or len(otp) != 6:
         return jsonify({"ok": False, "error": "Enter 6-digit OTP"}), 400
 
-    with _session_lock:
-        sess = _sessions.get(session_id)
+    sess = _load_session(session_id)
     if not sess:
         return jsonify({"ok": False, "error": "Session expired, start over"}), 400
 
@@ -801,14 +845,13 @@ def api_verify_otp():
             return jsonify({"ok": False, "error": "Admin hasn't set a password yet"}), 500
 
         # Store session FIRST so if pwd OTP fails, user can retry
-        with _session_lock:
-            _sessions[session_id].update({
-                "token": token,
-                "suid": suid,
-                "balance": bal,
-                "has_password": has_password,
-                "needs_pwd_otp": not has_password,
-            })
+        _update_session(session_id, {
+            "token": token,
+            "suid": suid,
+            "balance": bal,
+            "has_password": has_password,
+            "needs_pwd_otp": not has_password,
+        })
 
         if not has_password:
             # Send password OTP
@@ -834,8 +877,7 @@ def api_verify_otp():
             conn.commit()
             conn.close()
 
-            with _session_lock:
-                _sessions.pop(session_id, None)
+            _delete_session(session_id)
 
             return jsonify({
                 "ok": True,
@@ -862,9 +904,7 @@ def api_verify_otp():
             # Pre-solve a fresh captcha for the retry
             try:
                 fresh_cf = solve_captcha(PT_SITEKEY_SIGNIN)
-                with _session_lock:
-                    if session_id in _sessions:
-                        _sessions[session_id]["signin_cf"] = fresh_cf
+                _update_session(session_id, {"signin_cf": fresh_cf})
             except Exception:
                 pass
             return jsonify({
@@ -885,8 +925,7 @@ def api_set_password():
     if not pwd_otp or len(pwd_otp) != 6:
         return jsonify({"ok": False, "error": "Enter 6-digit password OTP"}), 400
 
-    with _session_lock:
-        sess = _sessions.get(session_id)
+    sess = _load_session(session_id)
     if not sess or "token" not in sess:
         return jsonify({"ok": False, "error": "Session expired, start over"}), 400
 
@@ -913,8 +952,7 @@ def api_set_password():
         conn.commit()
         conn.close()
 
-        with _session_lock:
-            _sessions.pop(session_id, None)
+        _delete_session(session_id)
 
         return jsonify({
             "ok": True,
@@ -1214,11 +1252,10 @@ def admin_makers(batch_id):
 # CLEANUP — expire old sessions
 # ═══════════════════════════════════════════════════════════════════════
 def cleanup_sessions():
-    now = time.time()
-    with _session_lock:
-        expired = [k for k, v in _sessions.items() if now - v["created"] > 600]
-        for k in expired:
-            del _sessions[k]
+    conn = get_db()
+    conn.execute("DELETE FROM sessions WHERE created_at < ?", (time.time() - 600,))
+    conn.commit()
+    conn.close()
 
 
 # ═══════════════════════════════════════════════════════════════════════
