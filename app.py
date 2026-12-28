@@ -172,13 +172,24 @@ def get_proxy_dict():
     return {"http": url, "https": url}
 
 
-def get_proxy_url():
-    """Return proxy URL for aiohttp (http://user:pass@host:port)."""
+def get_proxy_url(sticky_id=None):
+    """Return proxy URL for aiohttp. If sticky_id given, adds DataImpulse
+    sticky session so all calls with same ID use the same exit IP."""
     cfg = load_config()
     p = cfg.get("proxy", "")
     if not p:
         return None
+    # DataImpulse sticky: append __session-{id} to username
+    if sticky_id and "dataimpulse" in p and "@" in p:
+        userpass, hostport = p.rsplit("@", 1)
+        user, passwd = userpass.split(":", 1)
+        p = f"{user}__session-{sticky_id}:{passwd}@{hostport}"
     return f"http://{p}" if not p.startswith("http") else p
+
+
+# Thread-local sticky session ID for each registration flow
+import threading
+_proxy_sticky = threading.local()
 
 
 def _run_async(coro):
@@ -193,7 +204,8 @@ def _run_async(coro):
 async def _aio_post(url, *, data=None, json_data=None, headers=None, use_proxy=True, timeout=30):
     """POST via aiohttp with ssl=False — matches working script exactly.
     Retries up to 3 times on connection errors."""
-    proxy = get_proxy_url() if use_proxy else None
+    sticky_id = getattr(_proxy_sticky, 'session_id', None)
+    proxy = get_proxy_url(sticky_id=sticky_id) if use_proxy else None
     print(f"[AIO] POST {url.split('/')[-1]} proxy={'yes' if proxy else 'no'}")
     ct = aiohttp.ClientTimeout(total=timeout)
     last_err = None
@@ -679,6 +691,8 @@ def api_send_otp():
     did = rand_device_id()
     ua = rand_ua()
     session_id = uuid.uuid4().hex
+    # Set sticky proxy session so all PT calls for this registration use same IP
+    _proxy_sticky.session_id = session_id[:16]
 
     try:
         signin_cf = pt_send_otp(phone, did, ua)
@@ -710,6 +724,9 @@ def api_verify_otp():
     sess = _load_session(session_id)
     if not sess:
         return jsonify({"ok": False, "error": "Session expired, start over"}), 400
+
+    # Use same sticky proxy IP as the OTP send step
+    _proxy_sticky.session_id = session_id[:16]
 
     phone = sess["phone"]
     did = sess["did"]
@@ -865,6 +882,9 @@ def api_set_password():
     sess = _load_session(session_id)
     if not sess or "token" not in sess:
         return jsonify({"ok": False, "error": "Session expired, start over"}), 400
+
+    # Use same sticky proxy IP
+    _proxy_sticky.session_id = session_id[:16]
 
     phone = sess["phone"]
     did = sess["did"]
