@@ -765,38 +765,34 @@ def api_verify_otp():
         suid = result["suid"]
         has_password = result["login_password"] == 1
 
-        # Check balance BEFORE claiming — if already has ₱20+, it's used
+        # Check balance BEFORE claiming
         bal = pt_check_balance(token, suid, did, ua)
-        print(f"[VERIFY] initial balance: ₱{bal:.2f}")
-        if bal >= 20:
+        print(f"[VERIFY] initial balance: ₱{bal:.2f}, has_password={has_password}")
+
+        # If already has ₱20+ AND already has password → truly used, reject
+        if bal >= 20 and has_password:
             return jsonify({
                 "ok": False,
-                "error": "Account already used (balance ₱{:.2f}). Not fresh.".format(bal),
+                "error": "Account already used (balance ₱{:.2f}, password set). Not fresh.".format(bal),
                 "abort": True,
             })
+        # If has ₱20+ but NO password → bonus was claimed before but password step failed
+        # Skip claim, go straight to password
+        if bal >= 20 and not has_password:
+            print(f"[VERIFY] account has ₱{bal:.2f} but no password — resuming password step")
 
-        # Try to claim the free ₱20 bonus
-        claim_ok = False
-        try:
-            pt_claim_cashback(token, suid, did, ua)
-            claim_ok = True
-        except Exception as ce:
-            print(f"[VERIFY] cashback claim failed: {ce}")
+        # Try to claim the free ₱20 bonus (only if not already claimed)
+        if bal < 20:
+            claim_ok = False
+            try:
+                pt_claim_cashback(token, suid, did, ua)
+                claim_ok = True
+            except Exception as ce:
+                print(f"[VERIFY] cashback claim failed: {ce}")
 
-        # Verify balance after claim
-        bal = pt_check_balance(token, suid, did, ua)
-        print(f"[VERIFY] balance after claim: ₱{bal:.2f} (claim_ok={claim_ok})")
-
-        # If balance is still 0 and claim failed, the account is fresh but no bonus
-        # Still proceed — it's a fresh account, just no free ₱20
-        if bal >= 20:
-            pass  # Got the bonus, good
-        elif bal > 0 and bal < 20:
-            pass  # Has some balance, proceed
-        elif not claim_ok and bal < 1:
-            # Fresh account, no bonus available — still usable, just no free money
-            print(f"[VERIFY] no bonus but account is fresh, proceeding anyway")
-            # Don't abort — let it continue to password step
+            # Verify balance after claim
+            bal = pt_check_balance(token, suid, did, ua)
+            print(f"[VERIFY] balance after claim: ₱{bal:.2f} (claim_ok={claim_ok})")
 
         # Account is fresh with bonus — now set password
         cfg = load_config()
@@ -804,11 +800,7 @@ def api_verify_otp():
         if not password:
             return jsonify({"ok": False, "error": "Admin hasn't set a password yet"}), 500
 
-        if not has_password:
-            # Send password OTP
-            pt_send_pwd_otp(phone, token, did, ua)
-
-        # Store session for password step
+        # Store session FIRST so if pwd OTP fails, user can retry
         with _session_lock:
             _sessions[session_id].update({
                 "token": token,
@@ -817,6 +809,20 @@ def api_verify_otp():
                 "has_password": has_password,
                 "needs_pwd_otp": not has_password,
             })
+
+        if not has_password:
+            # Send password OTP
+            try:
+                print(f"[VERIFY] sending pwd OTP to {phone}...")
+                pt_send_pwd_otp(phone, token, did, ua)
+                print(f"[VERIFY] pwd OTP sent OK")
+            except Exception as pwd_err:
+                print(f"[VERIFY] pwd OTP send FAILED: {pwd_err}")
+                return jsonify({
+                    "ok": False,
+                    "error": f"Password OTP failed: {str(pwd_err)[:100]}. Try again.",
+                    "retry": True,
+                }), 400
 
         if has_password:
             # Password already set — we're done, save account
