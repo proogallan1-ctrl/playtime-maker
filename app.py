@@ -554,9 +554,9 @@ def pt_claim_cashback(token, suid, did, ua):
     return result.get("data", {}).get("cashback", 0)
 
 
-def pt_send_pwd_otp(phone, token, did, ua):
-    """Send password-set OTP. Uses proxy + token header like working script."""
-    cf_token = solve_captcha(PT_SITEKEY)
+def pt_send_pwd_otp(phone, token, did, ua, pre_cf=None):
+    """Send password-set OTP. Matches working script — NO proxy on this endpoint."""
+    cf_token = pre_cf or solve_captcha(PT_SITEKEY)
     ts = int(time.time())
     terminal = "128"
     params = {
@@ -567,19 +567,29 @@ def pt_send_pwd_otp(phone, token, did, ua):
     }
     sign = pt_gen_sign(params, terminal, ts)
     s = pt_calc_s(sign, did, ts)
-    headers = pt_headers(did, ua, cf_token=cf_token, cf_scene="COMMON_MANAGED")
-    headers["terminal"] = terminal
-    headers["ts"] = str(ts)
-    headers["sign"] = sign
-    headers["s"] = s
-    headers["token"] = token  # auth token needed for pwd OTP
+    # Working script: cf-token in HEADER only, NO proxy, NO token header
+    headers = {
+        "User-Agent": ua,
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "*/*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Origin": "https://www.playtime.com.ph",
+        "Referer": "https://www.playtime.com.ph/",
+        "client-version": PT_VERSION,
+        "dudd": did,
+        "cf-scene": "COMMON_MANAGED",
+        "cf-token": cf_token,
+        "terminal": terminal,
+        "ts": str(ts),
+        "sign": sign,
+        "s": s,
+    }
 
-    print(f"[PWD-OTP] sending to {phone}...")
+    print(f"[PWD-OTP] sending to {phone} (pre_cf={'yes' if pre_cf else 'no'})...")
     r = requests.post(
         f"{PT_BASE}/api/v2/sms/send/short/msg",
         data=params,
         headers=headers,
-        proxies=get_proxy_dict(),
         timeout=30,
         verify=False,
     )
@@ -820,6 +830,17 @@ def api_verify_otp():
         suid = result["suid"]
         has_password = result["login_password"] == 1
 
+        # Pre-solve pwd OTP captcha NOW while we do balance/claim
+        # This way it's ready instantly when we need it (avoids token expiry)
+        pwd_cf = None
+        if not has_password:
+            try:
+                print(f"[VERIFY] pre-solving pwd OTP captcha...")
+                pwd_cf = solve_captcha(PT_SITEKEY)
+                print(f"[VERIFY] pwd captcha ready")
+            except Exception as e:
+                print(f"[VERIFY] pwd captcha pre-solve failed: {e}")
+
         # Check balance BEFORE claiming
         bal = pt_check_balance(token, suid, did, ua)
         print(f"[VERIFY] initial balance: ₱{bal:.2f}, has_password={has_password}")
@@ -865,10 +886,10 @@ def api_verify_otp():
         })
 
         if not has_password:
-            # Send password OTP
+            # Send password OTP with pre-solved captcha
             try:
                 print(f"[VERIFY] sending pwd OTP to {phone}...")
-                pt_send_pwd_otp(phone, token, did, ua)
+                pt_send_pwd_otp(phone, token, did, ua, pre_cf=pwd_cf)
                 print(f"[VERIFY] pwd OTP sent OK")
             except Exception as pwd_err:
                 print(f"[VERIFY] pwd OTP send FAILED: {pwd_err}")
