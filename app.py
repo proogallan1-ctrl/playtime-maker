@@ -555,7 +555,7 @@ def pt_claim_cashback(token, suid, did, ua):
 
 
 def pt_send_pwd_otp(phone, token, did, ua):
-    """Send password-set OTP."""
+    """Send password-set OTP. Uses proxy + token header like working script."""
     cf_token = solve_captcha(PT_SITEKEY)
     ts = int(time.time())
     terminal = "128"
@@ -572,15 +572,22 @@ def pt_send_pwd_otp(phone, token, did, ua):
     headers["ts"] = str(ts)
     headers["sign"] = sign
     headers["s"] = s
+    headers["token"] = token  # auth token needed for pwd OTP
 
+    print(f"[PWD-OTP] sending to {phone}...")
     r = requests.post(
         f"{PT_BASE}/api/v2/sms/send/short/msg",
         data=params,
         headers=headers,
+        proxies=get_proxy_dict(),
         timeout=30,
         verify=False,
     )
-    result = r.json()
+    print(f"[PWD-OTP] status={r.status_code} body={r.text[:200]}")
+    try:
+        result = r.json()
+    except Exception:
+        raise Exception(f"PWD OTP returned non-JSON (HTTP {r.status_code}): {r.text[:100]}")
     if result.get("code") != 200:
         raise Exception(f"PWD OTP send failed: {result.get('msg', '')} (code: {result.get('code')})")
 
@@ -611,7 +618,11 @@ def pt_verify_pwd_otp(token, phone, otp, suid, did, ua):
         timeout=30,
         verify=False,
     )
-    result = r.json()
+    print(f"[PWD-VERIFY] status={r.status_code} body={r.text[:200]}")
+    try:
+        result = r.json()
+    except Exception:
+        raise Exception(f"PWD verify returned non-JSON (HTTP {r.status_code}): {r.text[:100]}")
     if result.get("code") != 200:
         raise Exception(f"PWD OTP verify failed: {result.get('msg', '')} (code: {result.get('code')})")
 
