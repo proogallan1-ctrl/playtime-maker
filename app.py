@@ -535,10 +535,12 @@ def pt_claim_cashback(token, suid, did, ua):
         "https://io.playgame.zone/api/task/claim",
         json=params,
         headers=headers,
+        proxies=get_proxy_dict(),
         timeout=30,
         verify=False,
     )
     result = r.json()
+    print(f"[CLAIM] cashback response: {result}")
     if result.get("code") != 200:
         raise Exception(f"Cashback claim failed: {result.get('msg', '')} (code: {result.get('code')})")
     return result.get("data", {}).get("cashback", 0)
@@ -765,6 +767,7 @@ def api_verify_otp():
 
         # Check balance BEFORE claiming — if already has ₱20+, it's used
         bal = pt_check_balance(token, suid, did, ua)
+        print(f"[VERIFY] initial balance: ₱{bal:.2f}")
         if bal >= 20:
             return jsonify({
                 "ok": False,
@@ -773,20 +776,27 @@ def api_verify_otp():
             })
 
         # Try to claim the free ₱20 bonus
+        claim_ok = False
         try:
             pt_claim_cashback(token, suid, did, ua)
+            claim_ok = True
         except Exception as ce:
-            # Claim failed — check balance again, maybe it was auto-credited
-            pass
+            print(f"[VERIFY] cashback claim failed: {ce}")
 
         # Verify balance after claim
         bal = pt_check_balance(token, suid, did, ua)
-        if bal < 1:
-            return jsonify({
-                "ok": False,
-                "error": "No bonus available (balance ₱{:.2f}). Account not fresh.".format(bal),
-                "abort": True,
-            })
+        print(f"[VERIFY] balance after claim: ₱{bal:.2f} (claim_ok={claim_ok})")
+
+        # If balance is still 0 and claim failed, the account is fresh but no bonus
+        # Still proceed — it's a fresh account, just no free ₱20
+        if bal >= 20:
+            pass  # Got the bonus, good
+        elif bal > 0 and bal < 20:
+            pass  # Has some balance, proceed
+        elif not claim_ok and bal < 1:
+            # Fresh account, no bonus available — still usable, just no free money
+            print(f"[VERIFY] no bonus but account is fresh, proceeding anyway")
+            # Don't abort — let it continue to password step
 
         # Account is fresh with bonus — now set password
         cfg = load_config()
