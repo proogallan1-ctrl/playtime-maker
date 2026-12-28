@@ -27,7 +27,7 @@ CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
 DB_FILE = os.path.join(BASE_DIR, "maker.db")
 
 DEFAULT_CONFIG = {
-    "admin_password": "",
+    "admin_password": os.environ.get("ADMIN_PASSWORD", "admin123"),
     "lock_password": "",
     "capsolver_key": "",
     "proxy": "",
